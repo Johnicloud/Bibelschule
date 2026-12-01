@@ -3,7 +3,7 @@
 // dort aber ohne zentrale Datei – hier gebündelt, damit neue Symbole nicht in jeder Komponente neu gezeichnet werden).
 const props = defineProps({ name: { type: String, required: true } })
 
-const BRILLE = 'M2 15a4 4 0 1 0 8 0 4 4 0 1 0-8 0zM14 15a4 4 0 1 0 8 0 4 4 0 1 0-8 0zM10 15a2 2 0 0 1 4 0M2.5 13 5 7c.7-1.3 1.4-2 3-2M21.5 13 19 7c-.7-1.3-1.5-2-3-2'
+const BRILLE = 'M1.5 17a4 4 0 1 0 8 0 4 4 0 1 0-8 0zM10.5 17a4 4 0 1 0 8 0 4 4 0 1 0-8 0zM9.5 16.5h1M1.9 15.2 5 7.5c.4-1 1.1-1.5 2-1.5h.5M17.9 15.2 21 7.5c.4-1 1.1-1.5 2-1.5'
 
 const PATHS = {
   faecher: 'M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83zM2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17',
@@ -38,7 +38,7 @@ const PATHS = {
   papierkorb: 'M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6',
   glossar: 'M3 20h5.5a8 8 0 1 1 7 0H21',
   kommentare: 'M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8z',
-  // Brille = Symbol für „Lesen“ (Wunsch Nutzer 2026-12-01), auch für den Lesenachweis
+  // Brille = Symbol für „Lesen“ (Wunsch Nutzer 2026-12-01), auch für den Lesenachweis; beide Bügel zeigen in eine Richtung
   brille: BRILLE,
   diplom: 'M12 3 2 8l10 5 10-5-10-5zM6 10v5a6 3 0 0 0 12 0v-5M22 8v7',
 }
