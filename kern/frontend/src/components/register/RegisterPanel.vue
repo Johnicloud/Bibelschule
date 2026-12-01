@@ -6,6 +6,10 @@ import { buchstabeVon, indexFuerBuchstabe, indexFuerPraefix } from '../../applic
 import EmptyState from '../ui/EmptyState.vue'
 import AppIcon from '../ui/AppIcon.vue'
 import { formatKoordinaten, kartenKachelUrl, kartenLink } from '../../application/registerService'
+// Baustein „Export und Ansicht“ aus app-kern (Kopie, siehe src/app-kern/LIESMICH.md)
+import ListenWerkzeug from '../../app-kern/export/ListenWerkzeug.vue'
+import ListenAnsicht from '../../app-kern/export/ListenAnsicht.vue'
+import { useAnsicht } from '../../app-kern/composables/useAnsicht'
 
 const props = defineProps({ subjectId: String })
 const emit = defineEmits(['changed'])
@@ -152,13 +156,28 @@ async function inBibelOeffnen(text) {
   } catch (e) { bibelFehler.value = `${text}: ${e.message}` }
 }
 
-const exportError = ref('')
-async function exportieren(format) {
-  exportError.value = ''
-  try {
-    await register.exportieren(selectedId.value, { sort: view.value, format }, `${current.value.name}-${view.value}.${format}`)
-  } catch (e) { exportError.value = e.message }
-}
+// Liste oder Kacheln (je Gerät gemerkt) und Export dessen, was gerade angezeigt wird (Sortierung wie am Bildschirm).
+const ansicht = useAnsicht('bibelschule.register')
+const SORTIERUNG = { name: 'alphabetisch', bibel: 'nach Bibelreihenfolge', stellen: 'nach Bibelstelle' }
+const exportDaten = computed(() => {
+  const basis = { app: 'Bibelschule', titel: `Register ${current.value?.name || ''}`, untertitel: SORTIERUNG[view.value],
+    liste: ['Register', current.value?.name || '', view.value === 'name' ? '' : SORTIERUNG[view.value]] }
+  if (view.value === 'stellen') {
+    return { ...basis, merkSchluessel: 'bibelschule.register.stellen', einheit: ['Stelle', 'Stellen'], zeilen: passages.value, spalten: [
+      { key: 'stelle', titel: 'Bibelstelle', wert: (p) => p.text },
+      { key: 'namen', titel: 'Namen', wert: (p) => p.entries.map((e) => e.name) },
+    ] }
+  }
+  const spalten = [
+    { key: 'name', titel: 'Name', wert: (e) => e.name },
+    { key: 'stellen', titel: 'Bibelstellen', option: 'Bibelstellen', optional: true, wert: (e) => e.refs.map((r) => r.text) },
+  ]
+  if (entries.value.some((e) => e.lat != null)) {
+    spalten.push({ key: 'koordinaten', titel: 'Koordinaten', option: 'Koordinaten', optional: true, standard: false,
+      wert: (e) => (e.lat != null ? `${e.lat}, ${e.lon}` : '') })
+  }
+  return { ...basis, merkSchluessel: 'bibelschule.register', zeilen: entries.value, spalten }
+})
 
 // Buchstaben-Sprung (nur in der alphabetischen Ansicht): A–Z-Leiste am Rand und am Desktop Tippen
 // eines Buchstabens, solange kein Eingabefeld den Fokus hat. Schnell getippte Buchstaben gelten als Präfix („Ch“).
@@ -246,44 +265,29 @@ onMounted(() => loadRegisters())
         <p v-if="error" class="text-sm text-rose-600 dark:text-rose-400 sm:col-span-3">{{ error }}</p>
       </form>
 
-      <div class="mb-4 mt-8 flex flex-wrap items-center gap-2">
+      <ListenWerkzeug v-model:ansicht="ansicht" :exportieren="empty ? null : exportDaten" class="mb-4 mt-8">
         <span class="mr-auto text-sm text-slate-500 dark:text-slate-400">{{ current.entry_count }} {{ current.entry_count === 1 ? 'Eintrag' : 'Einträge' }}</span>
         <select v-model="view" class="input !w-auto" aria-label="Sortierung">
           <option value="name">Alphabetisch</option>
           <option value="bibel">Nach Bibelreihenfolge</option>
           <option value="stellen">Nach Bibelstelle</option>
         </select>
-        <template v-if="!empty">
-          <button type="button" class="btn btn-outline !py-2" @click="exportieren('csv')">Export CSV</button>
-          <button type="button" class="btn btn-outline !py-2" @click="exportieren('txt')">Export Text</button>
-        </template>
-      </div>
-      <p v-if="exportError" class="mb-4 text-sm text-rose-600 dark:text-rose-400">{{ exportError }}</p>
+      </ListenWerkzeug>
       <p v-if="bibelFehler" class="mb-4 text-sm text-rose-600 dark:text-rose-400">{{ bibelFehler }}</p>
 
       <p v-if="loadError" class="text-sm text-rose-600 dark:text-rose-400">{{ loadError }}</p>
       <EmptyState v-else-if="empty" title="Noch keine Einträge in diesem Register"
         text="Trage oben einen Namen mit seinen Bibelstellen ein." />
 
-      <ul v-else-if="view !== 'stellen'" class="grid gap-2 md:grid-cols-2" :class="sprungAktiv ? 'pr-1' : ''">
-        <li v-for="e in entries" :key="e.id" :ref="(el) => (el ? eintragRefs.set(e.id, el) : eintragRefs.delete(e.id))"
-          class="panel scroll-mt-20 !gap-1.5 !px-3 !py-2 transition-shadow"
-          :class="markiertId === e.id ? 'ring-2 ring-primary' : ''">
+      <ListenAnsicht v-else-if="view !== 'stellen'" :eintraege="entries" :ansicht="ansicht"
+        :liste-klasse="`grid gap-2 md:grid-cols-2${sprungAktiv ? ' pr-1' : ''}`"
+        :eintrag-ref="(el, e) => (el ? eintragRefs.set(e.id, el) : eintragRefs.delete(e.id))"
+        :eintrag-klasse="(e) => ['panel relative scroll-mt-20 !gap-1.5 !px-3 !py-2 transition-shadow', markiertId === e.id ? 'ring-2 ring-primary' : '', ansicht === 'kacheln' ? 'h-full' : '']">
+        <template #eintrag="{ eintrag: e }">
           <template v-if="editingId !== e.id">
-            <!-- Kompakt: Symbole statt Knopf-Text; Tippfläche trotzdem 40×40 px, per -my-2 ohne die Zeile höher zu machen -->
-            <div class="flex items-center justify-between gap-1">
-              <span class="min-w-0 break-words font-semibold">{{ e.name }}</span>
-              <span class="-my-2 -mr-2 flex shrink-0">
-                <button type="button" class="grid h-10 w-10 place-items-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-primary dark:text-slate-400 dark:hover:bg-slate-800"
-                  title="Bearbeiten" :aria-label="`${e.name} bearbeiten`" @click="startEditEntry(e)">
-                  <AppIcon name="stift" class="h-[18px] w-[18px]" />
-                </button>
-                <button type="button" class="grid h-10 w-10 place-items-center rounded-lg text-rose-600 transition hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10"
-                  title="Löschen" :aria-label="`${e.name} löschen`" @click="removeEntry(e)">
-                  <AppIcon name="x" class="h-[18px] w-[18px]" />
-                </button>
-              </span>
-            </div>
+            <!-- Kompakt: Symbole statt Knopf-Text, Tippfläche trotzdem 40×40 px. Liste: Symbole rechts neben dem Namen
+                 (absolut, die Zeile wird nicht höher). Kacheln: Symbole unten, damit der Name die ganze Breite hat. -->
+            <span class="min-w-0 break-words font-semibold" :class="ansicht === 'liste' ? 'pr-[76px]' : ''">{{ e.name }}</span>
             <div v-if="e.refs.length" class="flex flex-wrap gap-1.5">
               <button v-for="r in e.refs" :key="r.text" type="button" :title="`${r.book_name} – in der Bibel öffnen`"
                 class="rounded-lg bg-teal-50 px-2 py-0.5 text-sm tabular-nums text-teal-800 transition hover:bg-teal-100 dark:bg-teal-500/10 dark:text-teal-300 dark:hover:bg-teal-500/20"
@@ -317,6 +321,16 @@ onMounted(() => loadRegisters())
             <p v-if="locationError && editingLocationId === e.id" class="mt-1 text-xs text-rose-600 dark:text-rose-400">
               {{ locationError }}
             </p>
+            <span class="flex" :class="ansicht === 'liste' ? 'absolute right-1 top-0' : 'mt-auto -mb-1.5 -mr-2 self-end'">
+              <button type="button" class="grid h-10 w-10 place-items-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-primary dark:text-slate-400 dark:hover:bg-slate-800"
+                title="Bearbeiten" :aria-label="`${e.name} bearbeiten`" @click="startEditEntry(e)">
+                <AppIcon name="stift" class="h-[18px] w-[18px]" />
+              </button>
+              <button type="button" class="grid h-10 w-10 place-items-center rounded-lg text-rose-600 transition hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-500/10"
+                title="Löschen" :aria-label="`${e.name} löschen`" @click="removeEntry(e)">
+                <AppIcon name="x" class="h-[18px] w-[18px]" />
+              </button>
+            </span>
           </template>
           <form v-else class="grid gap-2" @submit.prevent="saveEditEntry">
             <input v-model="editForm.name" class="input" placeholder="Name oder Begriff" :aria-label="`Name für ${e.name}`" />
@@ -327,10 +341,10 @@ onMounted(() => loadRegisters())
             </div>
             <p v-if="editError" class="text-sm text-rose-600 dark:text-rose-400">{{ editError }}</p>
           </form>
-        </li>
-      </ul>
+        </template>
+      </ListenAnsicht>
 
-      <ul v-else class="panel divide-y divide-slate-200 dark:divide-slate-800">
+      <ul v-else-if="ansicht === 'liste'" class="panel divide-y divide-slate-200 dark:divide-slate-800">
         <li v-for="p in passages" :key="p.text" class="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-4 py-3">
           <button type="button" class="w-32 shrink-0 text-left font-medium tabular-nums text-primary hover:underline"
             :title="`${p.book_name} – in der Bibel öffnen`" @click="inBibelOeffnen(p.text)">{{ p.text }}</button>
@@ -339,6 +353,15 @@ onMounted(() => loadRegisters())
           </span>
         </li>
       </ul>
+      <ListenAnsicht v-else :eintraege="passages" ansicht="kacheln" schluessel="text" eintrag-klasse="panel h-full !gap-1 !px-3 !py-2">
+        <template #eintrag="{ eintrag: p }">
+          <button type="button" class="self-start text-left font-medium tabular-nums text-primary hover:underline"
+            :title="`${p.book_name} – in der Bibel öffnen`" @click="inBibelOeffnen(p.text)">{{ p.text }}</button>
+          <span class="flex flex-wrap gap-x-3 gap-y-0.5 text-sm">
+            <span v-for="e in p.entries" :key="e.id">{{ e.name }}</span>
+          </span>
+        </template>
+      </ListenAnsicht>
       <AlphabetLeiste v-if="sprungAktiv" :vorhanden="vorhandeneBuchstaben" :hinweis="praefix ? praefix[0].toUpperCase() + praefix.slice(1) : ''" @springen="zuBuchstabe" />
     </template>
   </template>
