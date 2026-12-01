@@ -15,6 +15,7 @@ from app.domain.models import Vorlage
 class BuchIn(BaseModel):
     titel: str
     seiten: int | str = ""
+    kapitel: int | None = None   # gesetzt bei Pensen in Kapiteln: Anzahl Kapitel, für die Summenzeile
 
 
 class FuellenIn(BaseModel):
@@ -69,7 +70,7 @@ def create_app(service: PdfService) -> FastAPI:
 
     @api.post("/vorlagen/{vorlage_id}/fuellen")
     def fuellen(vorlage_id: str, body: FuellenIn):
-        buecher = [{"titel": b.titel, "seiten": b.seiten} for b in body.buecher]
+        buecher = [{"titel": b.titel, "seiten": b.seiten, "kapitel": b.kapitel} for b in body.buecher]
         pdf = service.fuellen(vorlage_id, body.werte, buecher)
         return Response(content=pdf, media_type="application/pdf",
                          headers={"Content-Disposition": 'inline; filename="ausgefuellt.pdf"'})

@@ -102,3 +102,27 @@ def test_delete_entfernt_vorlage_und_datei(svc, dateien):
     assert dateien.lies(vorlage.id) is None
     with pytest.raises(NotFound):
         svc.delete(vorlage.id)
+
+
+def test_summenzeile_bei_mehreren_kapitel_zeilen(svc, renderer):
+    svc.fuellen(STANDARD_VORLAGE_ID, {}, buecher=[
+        {"titel": "Apostelgeschichte 1–12", "seiten": "12 Kapitel", "kapitel": 12},
+        {"titel": "Römerbrief 1–16", "seiten": "16 Kapitel", "kapitel": 16},
+        {"titel": "Edition C", "seiten": "219", "kapitel": None}])
+    _, werte, _ = renderer.letzter_aufruf
+    assert werte["buch_3_titel"] == "Summe Kapitel" and werte["buch_3_seiten"] == "28 Kapitel"
+
+
+def test_keine_summenzeile_bei_einer_kapitel_zeile_oder_nur_seiten(svc, renderer):
+    svc.fuellen(STANDARD_VORLAGE_ID, {}, buecher=[
+        {"titel": "Apostelgeschichte 1–12", "seiten": "12 Kapitel", "kapitel": 12},
+        {"titel": "Edition C", "seiten": "219"}])
+    _, werte, _ = renderer.letzter_aufruf
+    assert "buch_2_titel" not in werte
+
+
+def test_keine_summenzeile_wenn_das_formular_voll_ist(svc, renderer):
+    svc.fuellen(STANDARD_VORLAGE_ID, {}, buecher=[
+        {"titel": f"Buch {i}", "seiten": f"{i} Kapitel", "kapitel": i} for i in range(1, 7)])
+    _, werte, _ = renderer.letzter_aufruf
+    assert werte["buch_5_titel"] == "Buch 6" and "buch_6_titel" not in werte

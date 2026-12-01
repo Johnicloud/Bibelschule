@@ -6,15 +6,20 @@ from app.domain.models import MAX_BUECHER, Feld, Vorlage
 STANDARD_VORLAGE_ID = "lesenachweis-pflichtlektuere"
 
 
+# Unter- und Oberkante der sechs Tabellenzeilen (PDF-Punkte von unten), aus den Rechtecken der Vorlage gelesen.
+# Spalten: Titel 57–431, Seiten 431–519.
+_ZEILEN = [(340, 361), (320, 340), (300, 320), (279, 300), (259, 279), (239, 259)]
+
+
 def _buch_felder() -> list[Feld]:
-    row_top0, row_h = 474.7, 21.36
-    page_h = 841.9
     felder = []
-    for i in range(MAX_BUECHER):
-        top = row_top0 + row_h * i
-        y = round(page_h - (top + 14), 1)
-        felder.append(Feld(schluessel=f"buch_{i}_titel", seite=0, x=64, y=y, groesse=10))
-        felder.append(Feld(schluessel=f"buch_{i}_seiten", seite=0, x=468, y=y, groesse=10))
+    for i, (unten, oben) in enumerate(_ZEILEN[:MAX_BUECHER]):
+        hoehe = oben - unten
+        y = round(unten + hoehe / 2 - 3.5, 1)   # Grundlinie, damit 10-Punkt-Schrift mittig in der Zelle steht
+        felder.append(Feld(schluessel=f"buch_{i}_titel", seite=0, x=63, y=y, groesse=10,
+                           breite=364, hoehe=hoehe - 1.5))
+        felder.append(Feld(schluessel=f"buch_{i}_seiten", seite=0, x=475, y=y, groesse=10,
+                           breite=82, hoehe=hoehe - 1.5, zentriert=True))
     return felder
 
 
@@ -24,9 +29,10 @@ def standard_vorlage() -> Vorlage:
         name="Lesenachweis Pflichtlektüre",
         dateiname="lesenachweis_pflichtlektuere.pdf",
         felder=[
-            Feld(schluessel="fach", seite=0, x=168, y=555.9),
-            Feld(schluessel="name", seite=0, x=168, y=512.9),
-            Feld(schluessel="gemeinde", seite=0, x=168, y=483.9),
+            # Linien hinter Fach/Name/Gemeinde reichen etwa bis x = 312
+            Feld(schluessel="fach", seite=0, x=168, y=555.9, breite=150),
+            Feld(schluessel="name", seite=0, x=168, y=512.9, breite=150),
+            Feld(schluessel="gemeinde", seite=0, x=168, y=483.9, breite=150),
             *_buch_felder(),
         ],
     )

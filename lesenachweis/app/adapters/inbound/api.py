@@ -10,6 +10,7 @@ from pydantic import BaseModel
 from app.application.services import ReadingService
 from app.domain.errors import InvalidInput, NotFound
 from app.domain.forecast import Forecast
+from app.domain.nachweis import nachweis_zeilen
 from app.domain.models import ReadingTask
 
 
@@ -89,7 +90,9 @@ def create_app(service: ReadingService) -> FastAPI:
                 "deadline": t.deadline.isoformat() if t.deadline else None,
                 "entries": [{"id": e.id, "day": e.day.isoformat(), "amount": e.amount, "note": e.note,
                              "buch_id": e.buch_id, "durchlauf": e.durchlauf} for e in entries],
-                "forecast": forecast_out(service.forecast_for(t))}
+                "forecast": forecast_out(service.forecast_for(t)),
+                # Zeilen für den Lesenachweis (PDF): bei Kapiteln mit gelesenem Bereich und „N Kapitel“
+                "nachweis": nachweis_zeilen(t)}
 
     @app.exception_handler(NotFound)
     async def _not_found(_, e):

@@ -18,6 +18,9 @@ class Feld:
     x: float
     y: float
     groesse: float = 10.5
+    breite: float | None = None   # Platz nach rechts (Punkte); zu langer Text wird kleiner oder umbrochen, nie abgeschnitten
+    hoehe: float | None = None    # Höhe der Zelle für umbrochenen Text (ohne Angabe nur eine Zeile)
+    zentriert: bool = False       # x ist dann die Mitte der Zelle, nicht der linke Rand
 
 
 @dataclass

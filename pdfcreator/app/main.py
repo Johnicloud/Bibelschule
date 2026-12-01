@@ -27,12 +27,17 @@ dateien = FileSystemDateiSpeicher(data_dir / "dateien")
 ki = OllamaClient(ollama_url, ollama_model) if ollama_url else NullTextKI()
 service = PdfService(vorlagen, dateien, ReportlabPdfRenderer(), ki)
 
-# Die mitgelieferte Vorlage einmalig anlegen (Angaben + Datei), danach bleibt sie unverändert liegen.
-if vorlagen.get(STANDARD_VORLAGE_ID) is None:
-    standard = standard_vorlage()
+# Die mitgelieferte Vorlage einmalig anlegen (Angaben + Datei). Ihre Felder kommen immer aus dem Code
+# (standard_vorlage.py), damit neue Feldangaben wie Breite/Umbruch auch bei schon angelegter Vorlage greifen.
+standard = standard_vorlage()
+gespeichert = vorlagen.get(STANDARD_VORLAGE_ID)
+if gespeichert is None:
     vorlagen.save(standard)
     quelle = Path(__file__).parent / "adapters" / "outbound" / "vorlagen" / standard.dateiname
     dateien.speichere(standard.id, quelle.read_bytes())
+elif gespeichert.felder != standard.felder:
+    gespeichert.felder = standard.felder
+    vorlagen.save(gespeichert)
 
 app = create_app(service)
 

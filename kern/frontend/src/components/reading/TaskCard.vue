@@ -84,9 +84,10 @@ async function exportierenAlsPdf() {
   const fenster = fensterOeffnen()   // sofort im Klick öffnen, bevor die PDF geladen ist (siehe pdf.js)
   try {
     // Tatsächlich gelesene Seiten/Kapitel (b.done bzw. forecast.done), nicht der geplante Umfang (b.total/task.total).
-    const buecher = props.task.buecher.length
+    // Zeilen rechnet der Dienst lesenachweis (bei Kapiteln mit Bereich und „N Kapitel“), sonst wie bisher
+    const buecher = props.task.nachweis ?? (props.task.buecher.length
       ? props.task.buecher.map((b) => ({ titel: b.title, seiten: b.done }))
-      : [{ titel: props.task.title, seiten: props.task.forecast.done }]
+      : [{ titel: props.task.title, seiten: props.task.forecast.done }])
     await pdfcreator.lesenachweisExportieren(props.subjectName, exportName.value, exportGemeinde.value, buecher, fenster)
     exportieren.value = false
   } catch (e) { exportError.value = e.message; fenster?.close() }

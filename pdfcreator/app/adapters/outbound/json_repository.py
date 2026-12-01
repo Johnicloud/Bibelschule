@@ -12,11 +12,13 @@ from app.domain.models import Feld, Vorlage
 
 
 def _feld_in(d: dict) -> Feld:
-    return Feld(schluessel=d["schluessel"], seite=d.get("seite", 0), x=d["x"], y=d["y"], groesse=d.get("groesse", 10.5))
+    return Feld(schluessel=d["schluessel"], seite=d.get("seite", 0), x=d["x"], y=d["y"], groesse=d.get("groesse", 10.5),
+                breite=d.get("breite"), hoehe=d.get("hoehe"), zentriert=d.get("zentriert", False))
 
 
 def _feld_out(f: Feld) -> dict:
-    return {"schluessel": f.schluessel, "seite": f.seite, "x": f.x, "y": f.y, "groesse": f.groesse}
+    return {"schluessel": f.schluessel, "seite": f.seite, "x": f.x, "y": f.y, "groesse": f.groesse,
+            "breite": f.breite, "hoehe": f.hoehe, "zentriert": f.zentriert}
 
 
 class JsonVorlageRepository(VorlageRepository):

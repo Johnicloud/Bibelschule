@@ -12,6 +12,15 @@ def _clean(text: str, feld: str) -> str:
     return text
 
 
+def summenzeile(buecher: list[dict]) -> dict | None:
+    """Bei mehr als einer Zeile in Kapiteln (Feld `kapitel` gesetzt) eine Summenzeile der Kapitel. Seiten werden
+    nicht mitgezählt, Seiten und Kapitel lassen sich nicht addieren."""
+    kapitel = [b["kapitel"] for b in buecher if isinstance(b.get("kapitel"), int)]
+    if len(kapitel) < 2:
+        return None
+    return {"titel": "Summe Kapitel", "seiten": f"{sum(kapitel)} Kapitel"}
+
+
 class PdfService:
     def __init__(self, vorlagen: VorlageRepository, dateien: DateiSpeicher, renderer: PdfRenderer,
                  ki: TextKI | None = None):
@@ -59,9 +68,13 @@ class PdfService:
         if pdf is None:
             raise NotFound("Die Datei der Vorlage fehlt.")
         alle_werte = dict(werte)
-        for i, buch in enumerate((buecher or [])[:MAX_BUECHER]):
-            alle_werte[f"buch_{i}_titel"] = str(buch.get("titel", ""))
-            alle_werte[f"buch_{i}_seiten"] = str(buch.get("seiten", ""))
         if buecher and len(buecher) > MAX_BUECHER:
             raise InvalidInput(f"Das Formular hat nur Platz für {MAX_BUECHER} Bücher.")
+        zeilen = list(buecher or [])
+        summe = summenzeile(zeilen)
+        if summe and len(zeilen) < MAX_BUECHER:
+            zeilen.append(summe)
+        for i, buch in enumerate(zeilen):
+            alle_werte[f"buch_{i}_titel"] = str(buch.get("titel", ""))
+            alle_werte[f"buch_{i}_seiten"] = str(buch.get("seiten", ""))
         return self.renderer.fuelle(pdf, alle_werte, vorlage.felder)

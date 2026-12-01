@@ -46,9 +46,10 @@ async function exportierenAlsPdf() {
   const fenster = fensterOeffnen()   // sofort im Klick öffnen, bevor die PDF geladen ist (siehe pdf.js)
   try {
     // Tatsächlich gelesene Seiten/Kapitel (b.done bzw. forecast.done), nicht der geplante Umfang (b.total/t.total).
-    const alleBuecher = tasks.value.flatMap((t) => t.buecher.length
+    // Bei Kapiteln liefert der Dienst die Zeilen mit Bereich und „N Kapitel“ (t.nachweis), sonst wie bisher.
+    const alleBuecher = tasks.value.flatMap((t) => t.nachweis ?? (t.buecher.length
       ? t.buecher.map((b) => ({ titel: b.title, seiten: b.done }))
-      : [{ titel: t.title, seiten: t.forecast.done }])
+      : [{ titel: t.title, seiten: t.forecast.done }]))
     await pdfcreator.lesenachweisExportieren(subjectName.value, exportName.value, exportGemeinde.value, alleBuecher, fenster)
     exportieren.value = false
   } catch (e) { exportError.value = e.message; fenster?.close() }
