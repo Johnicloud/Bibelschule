@@ -1,5 +1,5 @@
 <script setup>
-// Bibelstelle aus dem Register direkt als Text lesen (Textbibel des Bibel-Dienstes, wie im Reiter „Bibel“):
+// Bibelstelle (Register, Lexikon) direkt als Text lesen (Textbibel des Bibel-Dienstes, wie im Reiter „Bibel“):
 // Kapitel mit hervorgehobenen Versen, ‹ › für Nachbarkapitel. Kein PDF-Laden; die PDF-Seite gibt es nur noch
 // über den kleinen Zusatzlink unten. Am Handy als Blatt von unten, am Desktop als Fenster in der Mitte.
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'

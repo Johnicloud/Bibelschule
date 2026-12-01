@@ -2,9 +2,9 @@
 import { computed, inject, onMounted, ref } from 'vue'
 import AppIcon from '../components/ui/AppIcon.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
+import BibelstelleDialog from '../components/bibel/BibelstelleDialog.vue'
 
 const glossar = inject('glossar')
-const bibel = inject('bibel')
 
 const liste = ref([])
 const loadError = ref('')
@@ -20,7 +20,6 @@ const editForm = ref(blank())
 const editError = ref('')
 const speichert = ref(false)
 
-const bibelFehler = ref('')
 
 async function load() {
   try { liste.value = await glossar.eintraege(); loadError.value = '' }
@@ -81,14 +80,9 @@ function stelleAnzeige(stelle) {
   return teile.length >= 3 ? `${teile[0]} ${teile[1]},${teile[2]}` : stelle
 }
 
-async function inBibelOeffnen(stelle) {
-  bibelFehler.value = ''
-  const text = stelleAnzeige(stelle)
-  try {
-    const { seite } = await bibel.stelle(text)
-    window.open(bibel.dateiUrl(seite), '_blank')
-  } catch (e) { bibelFehler.value = `${text}: ${e.message}` }
-}
+// Tippen auf eine Bibelstelle öffnet die Textbibel im Dialog (wie im Register), nicht mehr das PDF.
+const bibelStelle = ref('')
+function inBibelOeffnen(stelle) { bibelStelle.value = stelleAnzeige(stelle) }
 
 onMounted(load)
 </script>
@@ -120,7 +114,6 @@ onMounted(load)
   </form>
 
   <p v-if="loadError" class="mt-6 text-sm text-rose-600 dark:text-rose-400">{{ loadError }}</p>
-  <p v-if="bibelFehler" class="mt-4 text-sm text-rose-600 dark:text-rose-400">{{ bibelFehler }}</p>
 
   <ul v-if="!loadError && gefiltert.length" class="mt-6 grid items-start gap-3 sm:grid-cols-2">
     <li v-for="e in gefiltert" :key="e.id" class="panel min-w-0 p-4">
@@ -172,4 +165,5 @@ onMounted(load)
   <p v-else-if="!loadError && !gefiltert.length && liste.length" class="mt-6 text-sm text-slate-500 dark:text-slate-400">
     Kein Eintrag passt zur Suche.
   </p>
+  <BibelstelleDialog v-if="bibelStelle" :text="bibelStelle" @schliessen="bibelStelle = ''" />
 </template>

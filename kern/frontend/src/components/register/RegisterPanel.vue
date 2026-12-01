@@ -15,7 +15,7 @@ import ListenKopf from '../../app-kern/export/ListenKopf.vue'
 import TrefferText from '../../app-kern/export/TrefferText.vue'
 import { filtern, useListenFilter } from '../../app-kern/export/listenFilter'
 import { useAnsicht } from '../../app-kern/composables/useAnsicht'
-import BibelstelleDialog from './BibelstelleDialog.vue'
+import BibelstelleDialog from '../bibel/BibelstelleDialog.vue'
 
 const props = defineProps({ subjectId: String })
 const emit = defineEmits(['changed'])
