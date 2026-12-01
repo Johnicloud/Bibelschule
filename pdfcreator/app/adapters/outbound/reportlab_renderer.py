@@ -29,8 +29,10 @@ class ReportlabPdfRenderer(PdfRenderer):
             c.save()
             puffer.seek(0)
             overlay_seite = PdfReader(puffer).pages[0]
-            seite.merge_page(overlay_seite)
+            # Erst in den Writer übernehmen, dann mischen: pypdf 7 erlaubt merge_page nur auf Seiten,
+            # die schon einem Writer gehören (sonst DeprecationError).
             schreiber.add_page(seite)
+            schreiber.pages[-1].merge_page(overlay_seite)
 
         ausgabe = io.BytesIO()
         schreiber.write(ausgabe)
