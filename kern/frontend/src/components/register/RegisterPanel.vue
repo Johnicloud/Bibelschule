@@ -186,6 +186,13 @@ function stellenTitel(schluessel, p) {
   const kapitel = schluessel.match(/\s(\d+)$/)?.[1]
   return kapitel && p.book_name ? `${p.book_name} ${kapitel}` : schluessel
 }
+// Liste: ein Eintrag je Zeile über die volle Breite (Name und Stellen nebeneinander, Symbole rechts),
+// Kacheln: Kästen im Raster.
+function eintragZeile(e) {
+  if (ansicht.value === 'kacheln') return 'panel relative h-full !gap-1.5 !px-3 !py-2 transition-shadow'
+  const rechts = editingId.value === e.id || auswaehlen.value ? 'pr-3' : lexikonFaehig.value ? 'pr-[128px]' : 'pr-[88px]'
+  return `relative flex min-h-[44px] flex-wrap items-center gap-x-3 gap-y-1 py-1.5 pl-3 transition-shadow ${rechts}`
+}
 const gruppeRefs = new Map()
 const merkeGruppe = (el, k) => (el ? gruppeRefs.set(k, el) : gruppeRefs.delete(k))
 
@@ -362,19 +369,19 @@ onMounted(() => loadRegisters())
 
       <ListenAnsicht v-else-if="view !== 'stellen'" :eintraege="sichtbareEintraege" :ansicht="ansicht"
         :gruppe="eintragGruppe" :gruppe-ref="merkeGruppe" :sticky-oben="stickyOben"
-        :liste-klasse="`grid gap-2 md:grid-cols-2${sprungAktiv ? ' pr-1' : ''}`"
+        liste-klasse="panel !gap-0 divide-y divide-slate-200 !p-0 dark:divide-slate-800"
         :eintrag-ref="(el, e) => (el ? eintragRefs.set(e.id, el) : eintragRefs.delete(e.id))"
-        :eintrag-klasse="(e) => ['panel relative !gap-1.5 !px-3 !py-2 transition-shadow', markiertId === e.id ? 'ring-2 ring-primary' : '', ansicht === 'kacheln' ? 'h-full' : '']">
+        :eintrag-klasse="(e) => [eintragZeile(e), markiertId === e.id ? 'ring-2 ring-inset ring-primary' : '']">
         <template #eintrag="{ eintrag: e }">
           <template v-if="editingId !== e.id">
             <!-- Kompakt: Symbole statt Knopf-Text, Tippfläche trotzdem 40×40 px. Liste: Symbole rechts neben dem Namen
                  (absolut, die Zeile wird nicht höher). Kacheln: Symbole unten, damit der Name die ganze Breite hat. -->
-            <label v-if="auswaehlen" class="-mx-1 -my-1 flex min-w-0 cursor-pointer items-start gap-2 rounded-lg px-1 py-1" :class="ansicht === 'liste' ? 'pr-[76px]' : ''">
+            <label v-if="auswaehlen" class="-mx-1 -my-1 flex min-w-0 cursor-pointer items-start gap-2 rounded-lg px-1 py-1">
               <input type="checkbox" class="mt-0.5 h-5 w-5 shrink-0 accent-teal-600" :checked="ausgewaehlt.has(e.id)"
                 :aria-label="`${e.name} auswählen`" @change="auswahlUmschalten(e)" />
               <TrefferText class="min-w-0 break-words font-semibold" :text="e.name" :suche="suche" />
             </label>
-            <TrefferText v-else class="min-w-0 break-words font-semibold" :class="ansicht === 'liste' ? (lexikonFaehig ? 'pr-[124px]' : 'pr-[76px]') : ''" :text="e.name" :suche="suche" />
+            <TrefferText v-else class="min-w-0 break-words font-semibold" :text="e.name" :suche="suche" />
             <div v-if="e.refs.length" class="flex flex-wrap gap-1.5">
               <button v-for="r in e.refs" :key="r.text" type="button" :title="`${r.book_name} – in der Bibel öffnen`"
                 class="rounded-lg bg-teal-50 px-2 py-0.5 text-sm tabular-nums text-teal-800 transition hover:bg-teal-100 dark:bg-teal-500/10 dark:text-teal-300 dark:hover:bg-teal-500/20"
@@ -384,7 +391,7 @@ onMounted(() => loadRegisters())
             </div>
 
             <template v-if="istOrte">
-            <form v-if="editingLocationId === e.id" class="flex items-center gap-2" @submit.prevent="saveLocation(e)">
+            <form v-if="editingLocationId === e.id" class="flex basis-full items-center gap-2" @submit.prevent="saveLocation(e)">
               <input v-model="editLocationValue" class="input !py-1 text-sm" placeholder="Breite, Länge (leer = löschen)"
                 aria-label="Koordinaten" />
               <button class="btn btn-primary !px-2.5 !py-1">Speichern</button>
@@ -410,7 +417,7 @@ onMounted(() => loadRegisters())
               {{ locationError }}
             </p>
             </template>
-            <span v-if="!auswaehlen" class="flex" :class="ansicht === 'liste' ? 'absolute right-1 top-0' : 'mt-auto -mb-1.5 -mr-2 self-end'">
+            <span v-if="!auswaehlen" class="flex" :class="ansicht === 'liste' ? 'absolute right-1 top-1/2 -translate-y-1/2' : 'mt-auto -mb-1.5 -mr-2 self-end'">
               <button v-if="istPersonen || istOrte" type="button" class="relative grid h-10 w-10 place-items-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-primary dark:text-slate-400 dark:hover:bg-slate-800"
                 :class="e.steckbrief_anzahl ? '!text-teal-700 dark:!text-teal-300' : ''"
                 :title="`${istOrte ? 'Ortsbeschreibung' : 'Steckbrief'}${e.steckbrief_anzahl ? ` (${e.steckbrief_anzahl} ausgefüllt)` : ''}`"
@@ -428,7 +435,7 @@ onMounted(() => loadRegisters())
               </button>
             </span>
           </template>
-          <form v-else class="grid gap-2" @submit.prevent="saveEditEntry">
+          <form v-else class="grid w-full gap-2" @submit.prevent="saveEditEntry">
             <input v-model="editForm.name" class="input" placeholder="Name oder Begriff" :aria-label="`Name für ${e.name}`" />
             <input v-model="editForm.refs" class="input" placeholder="Bibelstellen, z. B. 1Mo 12,1-3; Hebr 11,8" :aria-label="`Bibelstellen für ${e.name}`" />
             <div class="flex gap-2">
