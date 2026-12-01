@@ -1,5 +1,7 @@
 """Anwendungsfälle des Kerns. Kennen nur Domäne und Ports."""
 import re
+import threading
+import time
 import unicodedata
 from concurrent.futures import ThreadPoolExecutor
 
@@ -27,9 +29,13 @@ def _sort_key(name: str) -> str:
 
 
 class SubjectService:
-    def __init__(self, subjects: SubjectRepository, gateway: ServiceGateway):
+    def __init__(self, subjects: SubjectRepository, gateway: ServiceGateway, status_ttl: float = 0.0):
         self.subjects = subjects
         self.gateway = gateway
+        self.status_ttl = status_ttl              # Sekunden, wie lange der Dienststatus als frisch gilt (0 = immer live)
+        self._status_lock = threading.Lock()
+        self._status_cache: tuple[float, list[dict]] | None = None
+        self._status_refreshing = False
 
     def _subject(self, subject_id: str) -> Subject:
         subject = self.subjects.get(subject_id)
@@ -199,7 +205,7 @@ class SubjectService:
         synced = self.sync().get(name, False)
         return {**next(s for s in self.services_status() if s["name"] == name), "synced": synced}
 
-    def services_status(self) -> list[dict]:
+    def _services_status_live(self) -> list[dict]:
         names = self.gateway.names()
 
         def info(name: str) -> dict:
@@ -209,6 +215,36 @@ class SubjectService:
                     "panel": m.get("panel"), "fields": m.get("status") or []}
         with ThreadPoolExecutor(max_workers=max(len(names), 1)) as pool:
             return list(pool.map(info, names))
+
+    def _refresh_services_status(self) -> list[dict]:
+        try:
+            result = self._services_status_live()
+        except Exception:
+            with self._status_lock:
+                self._status_refreshing = False
+            raise
+        with self._status_lock:
+            self._status_cache = (time.monotonic(), result)
+            self._status_refreshing = False
+        return result
+
+    def services_status(self) -> list[dict]:
+        """Welche Dienste laufen (health) und was sie anbieten (manifest). Mit `status_ttl` > 0 wird das Ergebnis
+        zwischengespeichert: Ist es älter, kommt sofort der letzte Stand zurück und ein Hintergrund-Thread fragt neu.
+        Grund (2026-12-01): Ein angemeldeter, aber nicht vorhandener Dienst (z. B. „vorlesen“) brauchte bei jedem
+        Aufruf rund 4 s für die gescheiterte Namensauflösung, und jede Fach-Ansicht wartete darauf."""
+        if self.status_ttl <= 0:
+            return self._services_status_live()
+        with self._status_lock:
+            cached = self._status_cache
+            if cached is not None and [s["name"] for s in cached[1]] != self.gateway.names():
+                cached = None                       # Dienst dazugekommen: neu fragen
+            if cached is not None:
+                if time.monotonic() - cached[0] > self.status_ttl and not self._status_refreshing:
+                    self._status_refreshing = True
+                    threading.Thread(target=self._refresh_services_status, daemon=True).start()
+                return cached[1]
+        return self._refresh_services_status()
 
     def _adopt(self) -> None:
         """Fächer, die ein Dienst schon hat (z. B. alte Karteikarten), werden Fächer des Kerns: Daten gehen nicht verloren."""
@@ -238,7 +274,7 @@ class SubjectService:
         """Fragt jeden erreichbaren Dienst nach dem Stand jedes Fachs (parallel)."""
         up = [s["name"] for s in services if s["online"]]
         jobs = [(sub, s) for sub in subjects for s in up]
-        with ThreadPoolExecutor(max_workers=8) as pool:
+        with ThreadPoolExecutor(max_workers=max(min(len(jobs), 24), 1)) as pool:
             results = list(pool.map(lambda job: self.gateway.status(job[1], job[0].id), jobs))
         status = {sub.id: {s["name"]: None for s in services} for sub in subjects}
         for (sub, service), result in zip(jobs, results):

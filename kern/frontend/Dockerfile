@@ -4,6 +4,8 @@ COPY package.json ./
 RUN npm install
 COPY . .
 RUN npm run build
+# Vorkomprimieren für nginx gzip_static (Ladezeit, 2026-12-01)
+RUN find dist -type f \( -name '*.js' -o -name '*.css' -o -name '*.html' -o -name '*.svg' -o -name '*.json' \) -exec gzip -9 -k {} \;
 
 FROM nginx:alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf

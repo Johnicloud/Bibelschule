@@ -39,6 +39,9 @@ class HttpServiceGateway(ServiceGateway):
         self.forward_timeout = forward_timeout
         self.registry_file = Path(registry_file) if registry_file else None
         self._lock = threading.Lock()
+        # Ein gemeinsamer Client hält die Verbindungen zu den Diensten offen (Keep-alive), statt für jede der
+        # vielen parallelen Status-Abfragen eine neue TCP-Verbindung aufzubauen. httpx.Client ist threadsicher.
+        self._client = httpx.Client(limits=httpx.Limits(max_connections=64, max_keepalive_connections=32))
         self._entries: dict[str, dict] = {}
         if self.registry_file and self.registry_file.exists():
             self._entries = json.loads(self.registry_file.read_text("utf-8"))
@@ -63,7 +66,7 @@ class HttpServiceGateway(ServiceGateway):
 
     def _request(self, service: str, method: str, path: str, timeout: float | None = None, **kw) -> httpx.Response | None:
         try:
-            return httpx.request(method, self._url(service) + path, timeout=timeout or self.timeout, **kw)
+            return self._client.request(method, self._url(service) + path, timeout=timeout or self.timeout, **kw)
         except httpx.HTTPError as e:
             log.warning("Dienst %s nicht erreichbar: %s", service, e)
             return None

@@ -22,7 +22,9 @@ accounts_file = data_dir / "accounts.json"
 services = parse_services(os.getenv("SERVICES", ""))
 
 gateway = HttpServiceGateway(services, registry_file=data_dir / "registry.json")
-subjects = SubjectService(JsonSubjectRepository(data_file), gateway)
+# Dienststatus 30 s zwischenspeichern (danach im Hintergrund erneuern), damit Start- und Fachseite nicht auf
+# langsame oder fehlende Dienste warten. Messung und Grund: docs/40-dienste/171-bibelschule.md (Proxmox-Repo).
+subjects = SubjectService(JsonSubjectRepository(data_file), gateway, status_ttl=float(os.getenv("STATUS_TTL", "30")))
 auth = AuthService(JsonAccountRepository(accounts_file), MemorySessionStore())
 app = create_app(subjects, auth)
 
@@ -39,3 +41,5 @@ def _sync_when_services_are_up(tries: int = 20, pause: float = 3.0) -> None:
 
 
 threading.Thread(target=_sync_when_services_are_up, daemon=True).start()
+# Dienststatus gleich beim Start einmal holen, damit schon die erste Anfrage aus dem Zwischenspeicher kommt.
+threading.Thread(target=subjects.services_status, daemon=True).start()

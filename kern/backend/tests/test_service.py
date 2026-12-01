@@ -316,3 +316,33 @@ def test_fach_status_five_stages(svc, gw):
 
     svc.set_aufgabe_erledigt(subject.id, klausur.id, True)
     assert svc.subject_overview(subject.id)["stufe"] == "abgeschlossen"   # 100 %
+
+
+def test_services_status_is_cached_and_refreshed_in_background(gw):
+    """Mit status_ttl kommt der Dienststatus aus dem Zwischenspeicher; ein langsamer oder fehlender Dienst
+    bremst dann nicht jede Seite (Ursache der 4-s-Ladezeit, 2026-12-01)."""
+    import time as _time
+    calls = []
+    original = gw.online
+    gw.online = lambda s: (calls.append(s), original(s))[1]
+    svc = SubjectService(InMemoryRepo(), gw, status_ttl=0.05)
+    svc.services_status()
+    assert len(calls) == 2
+    svc.services_status()
+    assert len(calls) == 2                      # frisch: kein neuer Aufruf
+    gw.down.add("register")
+    _time.sleep(0.06)
+    stale = svc.services_status()               # abgelaufen: sofort alter Stand, Erneuerung läuft im Hintergrund
+    assert [s["online"] for s in stale] == [True, True]
+    for _ in range(50):
+        if not svc._status_refreshing:
+            break
+        _time.sleep(0.01)
+    assert [s["online"] for s in svc.services_status()] == [True, False]
+
+
+def test_services_status_cache_sees_new_services(gw):
+    svc = SubjectService(InMemoryRepo(), gw, status_ttl=60)
+    svc.services_status()
+    svc.register_service("vokabeln", "http://vokabeln:8000")
+    assert [s["name"] for s in svc.services_status()] == ["karteikarten", "register", "vokabeln"]
