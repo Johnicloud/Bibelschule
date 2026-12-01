@@ -88,7 +88,8 @@ async function exportierenAlsPdf() {
     const buecher = props.task.nachweis ?? (props.task.buecher.length
       ? props.task.buecher.map((b) => ({ titel: b.title, seiten: b.done }))
       : [{ titel: props.task.title, seiten: props.task.forecast.done }])
-    await pdfcreator.lesenachweisExportieren(props.subjectName, exportName.value, exportGemeinde.value, buecher, fenster)
+    await pdfcreator.lesenachweisExportieren(props.subjectName, exportName.value, exportGemeinde.value, buecher, fenster,
+      props.task.title)
     exportieren.value = false
   } catch (e) { exportError.value = e.message; fenster?.close() }
   finally { exportLaeuft.value = false }

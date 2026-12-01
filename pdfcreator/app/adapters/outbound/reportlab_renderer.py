@@ -72,7 +72,7 @@ def _schreibe(c: canvas.Canvas, feld: Feld, text: str) -> None:
 
 
 class ReportlabPdfRenderer(PdfRenderer):
-    def fuelle(self, vorlage_pdf: bytes, werte: dict[str, str], felder: list[Feld]) -> bytes:
+    def fuelle(self, vorlage_pdf: bytes, werte: dict[str, str], felder: list[Feld], titel: str | None = None) -> bytes:
         reader = PdfReader(io.BytesIO(vorlage_pdf))
         schreiber = PdfWriter()
 
@@ -95,6 +95,9 @@ class ReportlabPdfRenderer(PdfRenderer):
             schreiber.add_page(seite)
             schreiber.pages[-1].merge_page(overlay_seite)
 
+        # Der Writer übernimmt die Angaben der Vorlage („Dokument14“, Autor) nicht, nur unseren Titel.
+        if titel:
+            schreiber.add_metadata({"/Title": titel})
         ausgabe = io.BytesIO()
         schreiber.write(ausgabe)
         return ausgabe.getvalue()

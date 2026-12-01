@@ -36,8 +36,9 @@ class DateiSpeicher(ABC):
 class PdfRenderer(ABC):
     """Ausgehender Port: schreibt Text an feste Stellen einer PDF-Vorlage, liest auch Text aus ihr."""
     @abstractmethod
-    def fuelle(self, vorlage_pdf: bytes, werte: dict[str, str], felder: list) -> bytes:
-        """Gibt die ausgefüllte PDF-Datei zurück. `felder` = Vorlage.felder, `werte` = {schluessel: text}."""
+    def fuelle(self, vorlage_pdf: bytes, werte: dict[str, str], felder: list, titel: str | None = None) -> bytes:
+        """Gibt die ausgefüllte PDF-Datei zurück. `felder` = Vorlage.felder, `werte` = {schluessel: text}.
+        `titel` wird Dokumenttitel der PDF (Reiter, Druckkopf); ohne Angabe bleibt keiner gesetzt."""
 
     @abstractmethod
     def text_auslesen(self, pdf: bytes) -> str:

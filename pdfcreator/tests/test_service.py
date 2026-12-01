@@ -23,8 +23,9 @@ class InMemoryDateien(DateiSpeicher):
 class FakeRenderer(PdfRenderer):
     """Statt echtem PDF: merkt sich nur, womit es aufgerufen wurde."""
     def __init__(self): self.letzter_aufruf = None
-    def fuelle(self, vorlage_pdf, werte, felder):
+    def fuelle(self, vorlage_pdf, werte, felder, titel=None):
         self.letzter_aufruf = (vorlage_pdf, werte, felder)
+        self.letzter_titel = titel
         return b"%PDF-ausgefuellt"
     def text_auslesen(self, pdf):
         return "Fach: ___  Name: ___"
@@ -126,3 +127,28 @@ def test_keine_summenzeile_wenn_das_formular_voll_ist(svc, renderer):
         {"titel": f"Buch {i}", "seiten": f"{i} Kapitel", "kapitel": i} for i in range(1, 7)])
     _, werte, _ = renderer.letzter_aufruf
     assert werte["buch_5_titel"] == "Buch 6" and "buch_6_titel" not in werte
+
+
+def test_titel_geht_an_den_renderer(svc, renderer):
+    svc.fuellen(STANDARD_VORLAGE_ID, {}, titel="  Apostelgeschichte – Lesenachweis (alles) ")
+    assert renderer.letzter_titel == "Apostelgeschichte – Lesenachweis (alles)"
+
+
+def test_dateiname_behaelt_umlaute_und_entfernt_problemzeichen():
+    from app.application.services import dateiname
+    assert dateiname("Römerbrief – Lesenachweis Übung 1/2: „Kap.“ *neu*?") == \
+        "Römerbrief – Lesenachweis Übung 1 2 „Kap.“ neu.pdf"
+    assert dateiname("Apostelgeschichte – Lesenachweis (alles)") == "Apostelgeschichte – Lesenachweis (alles).pdf"
+    assert dateiname("") == "ausgefuellt.pdf" and dateiname(None) == "ausgefuellt.pdf"
+
+
+def test_api_setzt_dateinamen_mit_umlauten(svc):
+    from urllib.parse import unquote
+
+    from app.adapters.inbound.api import create_app
+    from fastapi.testclient import TestClient
+    antwort = TestClient(create_app(svc)).post(f"/api/vorlagen/{STANDARD_VORLAGE_ID}/fuellen",
+                                               json={"werte": {}, "titel": "Römerbrief – Lesenachweis Übung"})
+    kopf = antwort.headers["content-disposition"]
+    assert unquote(kopf.split("filename*=UTF-8''")[1]) == "Römerbrief – Lesenachweis Übung.pdf"
+    assert 'filename="R_merbrief _ Lesenachweis _bung.pdf"' in kopf

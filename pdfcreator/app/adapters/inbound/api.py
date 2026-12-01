@@ -1,13 +1,14 @@
 """Eingehender Adapter: HTTP-API (FastAPI) ruft die Anwendungsfälle auf.
 Interaktive Doku: /api/docs  ·  Schema: /api/openapi.json"""
 from pathlib import Path
+from urllib.parse import quote
 
 from fastapi import APIRouter, FastAPI, Form, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, Response
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
-from app.application.services import PdfService
+from app.application.services import PdfService, dateiname
 from app.domain.errors import InvalidInput, NotFound
 from app.domain.models import Vorlage
 
@@ -21,6 +22,7 @@ class BuchIn(BaseModel):
 class FuellenIn(BaseModel):
     werte: dict[str, str] = {}
     buecher: list[BuchIn] = []
+    titel: str = ""   # Dokumenttitel und Dateiname, z. B. „Apostelgeschichte – Lesenachweis (alles)“
 
 
 class SubjectIn(BaseModel):
@@ -71,9 +73,12 @@ def create_app(service: PdfService) -> FastAPI:
     @api.post("/vorlagen/{vorlage_id}/fuellen")
     def fuellen(vorlage_id: str, body: FuellenIn):
         buecher = [{"titel": b.titel, "seiten": b.seiten, "kapitel": b.kapitel} for b in body.buecher]
-        pdf = service.fuellen(vorlage_id, body.werte, buecher)
+        pdf = service.fuellen(vorlage_id, body.werte, buecher, titel=body.titel)
+        name = dateiname(body.titel)
+        # filename* (RFC 5987) für Umlaute, filename als ASCII-Rückfall für alte Programme
+        ascii_name = name.encode("ascii", "replace").decode().replace("?", "_").replace('"', "")
         return Response(content=pdf, media_type="application/pdf",
-                         headers={"Content-Disposition": 'inline; filename="ausgefuellt.pdf"'})
+                         headers={"Content-Disposition": f"inline; filename=\"{ascii_name}\"; filename*=UTF-8''{quote(name)}"})
 
     # Fach-Hooks: Vorlagen sind fachübergreifend, dieser Dienst kennt kein einzelnes Fach – nur Pflicht-Endpunkte,
     # damit der Kern ihn wie jeden anderen Dienst abgleichen kann, ohne eine Ausnahme zu brauchen.

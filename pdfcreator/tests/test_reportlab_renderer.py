@@ -103,3 +103,12 @@ def test_kapitel_und_umlaute_erscheinen_vollstaendig_im_pdf():
     for erwartet in ("Apostelgeschichte 1–28 (4-mal)", "112 Kapitel", "Römerbrief 1–12", "124 Kapitel",
                      "Jürgen Häußler", "Öhringen"):
         assert erwartet in text
+
+
+def test_titel_wird_dokumenttitel_ohne_angaben_der_vorlage():
+    import io
+    ergebnis = ReportlabPdfRenderer().fuelle(VORLAGE_PDF.read_bytes(), {"fach": "Römerbrief"},
+                                             standard_vorlage().felder, titel="Römerbrief – Lesenachweis (alles)")
+    meta = PdfReader(io.BytesIO(ergebnis)).metadata
+    assert meta.title == "Römerbrief – Lesenachweis (alles)"
+    assert meta.author is None

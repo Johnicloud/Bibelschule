@@ -12,6 +12,17 @@ def _clean(text: str, feld: str) -> str:
     return text
 
 
+VERBOTEN_IM_DATEINAMEN = '/\\:*?"<>|'
+
+
+def dateiname(titel: str | None, standard: str = "ausgefuellt") -> str:
+    """Dateiname aus dem Titel: Zeichen, die Windows/macOS/iOS nicht mögen, werden zu Leerzeichen, Umlaute und
+    Gedankenstrich bleiben. Immer mit .pdf am Ende."""
+    name = "".join(" " if z in VERBOTEN_IM_DATEINAMEN or ord(z) < 32 else z for z in (titel or ""))
+    name = " ".join(name.split()).strip(". ")
+    return f"{name or standard}.pdf"
+
+
 def summenzeile(buecher: list[dict]) -> dict | None:
     """Bei mehr als einer Zeile in Kapiteln (Feld `kapitel` gesetzt) eine Summenzeile der Kapitel. Seiten werden
     nicht mitgezählt, Seiten und Kapitel lassen sich nicht addieren."""
@@ -62,7 +73,8 @@ class PdfService:
         self.vorlagen.delete(vorlage_id)
         self.dateien.loesche(vorlage_id)
 
-    def fuellen(self, vorlage_id: str, werte: dict[str, str], buecher: list[dict] | None = None) -> bytes:
+    def fuellen(self, vorlage_id: str, werte: dict[str, str], buecher: list[dict] | None = None,
+                titel: str | None = None) -> bytes:
         vorlage = self._vorlage(vorlage_id)
         pdf = self.dateien.lies(vorlage_id)
         if pdf is None:
@@ -77,4 +89,4 @@ class PdfService:
         for i, buch in enumerate(zeilen):
             alle_werte[f"buch_{i}_titel"] = str(buch.get("titel", ""))
             alle_werte[f"buch_{i}_seiten"] = str(buch.get("seiten", ""))
-        return self.renderer.fuelle(pdf, alle_werte, vorlage.felder)
+        return self.renderer.fuelle(pdf, alle_werte, vorlage.felder, titel=(titel or "").strip() or None)
