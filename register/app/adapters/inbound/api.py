@@ -10,6 +10,7 @@ from pydantic import BaseModel, Field
 
 from app.adapters.inbound.exports import entries_table, passages_table, to_csv, to_text
 from app.application.services import RegisterService
+from app.application.beziehungen import BeziehungenService
 from app.application.steckbrief import SteckbriefService
 from app.domain.bible import BOOKS, BibleRef
 from app.domain.errors import InvalidInput, NotFound
@@ -76,6 +77,29 @@ class IdsIn(BaseModel):
     ids: list[str]
 
 
+class BeziehungIn(BaseModel):
+    person_id: str              # aus deren Sicht eingetragen wird
+    art_id: str
+    seite: str = "a"            # Seite der anderen Person (Eltern/Kinder: a = Vater/Mutter, b = Sohn/Tochter)
+    andere_id: str = ""
+    neue_person: str = ""       # ohne andere_id: Person mit diesem Namen anlegen
+    geschlecht: str = ""        # der anderen Person, wenn aus der Bezeichnung bekannt (Ehefrau -> w)
+    stellen: str | list[str] = ""
+    notiz: str = ""
+
+
+class ArtIn(BaseModel):
+    subject_id: str
+    rolle_a: str
+    rolle_b: str = ""
+    gegenseitig: bool = False
+    name: str = ""
+
+
+class GeschlechtIn(BaseModel):
+    geschlecht: str = ""
+
+
 class EntryIn(BaseModel):
     register_id: str
     name: str
@@ -107,10 +131,17 @@ def register_out(r: Register, count: int) -> dict:
     return {"id": r.id, "subject_id": r.subject_id, "name": r.name, "art": r.art, "entry_count": count}
 
 
-def entry_out(e: RegisterEntry) -> dict:
+def entry_out(e: RegisterEntry, beziehungen: dict[str, int] | None = None) -> dict:
     return {"id": e.id, "subject_id": e.subject_id, "register_id": e.register_id, "name": e.name,
             "lat": e.lat, "lon": e.lon, "refs": [ref_out(r) for r in e.refs], "gruppen": e.gruppen,
-            "steckbrief_anzahl": len(e.steckbrief)}
+            "steckbrief_anzahl": len(e.steckbrief), "geschlecht": e.geschlecht,
+            "beziehungen_anzahl": (beziehungen or {}).get(e.id, 0)}
+
+
+def art_out(a) -> dict:
+    return {"id": a.id, "subject_id": a.subject_id, "name": a.name, "gegenseitig": a.gegenseitig,
+            "standard": a.standard, "position": a.position,
+            "rolle_a": a.rolle_a.__dict__, "rolle_b": a.rolle_b.__dict__}
 
 
 def feld_out(f: FeldDefinition, werte_anzahl: int | None = None) -> dict:
@@ -132,7 +163,7 @@ def steckbrief_out(s: dict) -> dict:
             "felder": [{**feld_out(f), "wert": w} for f, w in s["felder"]]}
 
 
-def create_app(service: RegisterService, steckbrief: SteckbriefService) -> FastAPI:
+def create_app(service: RegisterService, steckbrief: SteckbriefService, beziehungen: BeziehungenService) -> FastAPI:
     app = FastAPI(title="Register", docs_url="/api/docs", openapi_url="/api/openapi.json")
     api = APIRouter(prefix="/api")
 
@@ -178,7 +209,8 @@ def create_app(service: RegisterService, steckbrief: SteckbriefService) -> FastA
     @api.get("/entries")
     def list_entries(subject_id: str | None = None, register_id: str | None = None,
                      sort: Literal["name", "bibel"] = "name"):
-        return [entry_out(e) for e in service.list_entries(subject_id, register_id, sort)]
+        anzahl = beziehungen.anzahl_je_person(subject_id)
+        return [entry_out(e, anzahl) for e in service.list_entries(subject_id, register_id, sort)]
 
     @api.post("/entries", status_code=201)
     def add_entry(body: EntryIn):
@@ -190,7 +222,9 @@ def create_app(service: RegisterService, steckbrief: SteckbriefService) -> FastA
 
     @api.delete("/entries/{entry_id}", status_code=204)
     def delete_entry(entry_id: str):
-        steckbrief.entry_deleted(service.delete_entry(entry_id))
+        entry = service.delete_entry(entry_id)
+        steckbrief.entry_deleted(entry)
+        beziehungen.person_geloescht(entry)
 
     @api.put("/entries/{entry_id}/location")
     def set_location(entry_id: str, body: LocationIn):
@@ -246,6 +280,47 @@ def create_app(service: RegisterService, steckbrief: SteckbriefService) -> FastA
         steckbrief.set_gruppen(entry_id, body.gruppen)
         return steckbrief_out(steckbrief.steckbrief(entry_id))
 
+    # Beziehungen zwischen Personen, Modell siehe BEZIEHUNGEN.md
+    @api.get("/beziehungsarten")
+    def arten(subject_id: str):
+        return [art_out(a) for a in beziehungen.arten(subject_id)]
+
+    @api.post("/beziehungsarten", status_code=201)
+    def create_art(body: ArtIn):
+        return art_out(beziehungen.create_art(**body.model_dump()))
+
+    @api.delete("/beziehungsarten/{art_id}")
+    def delete_art(art_id: str, bestaetigt: bool = False):
+        return {"geloeschte_beziehungen": beziehungen.delete_art(art_id, bestaetigt)}
+
+    @api.get("/entries/{entry_id}/beziehungen")
+    def get_beziehungen(entry_id: str):
+        return beziehungen.fuer_person(entry_id)
+
+    @api.post("/beziehungen", status_code=201)
+    def create_beziehung(body: BeziehungIn):
+        b = beziehungen.anlegen(**body.model_dump())
+        return beziehungen.fuer_person(body.person_id) | {"neu_id": b.id}
+
+    @api.put("/beziehungen/{beziehung_id}")
+    def update_beziehung(beziehung_id: str, body: BeziehungIn):
+        beziehungen.aendern(beziehung_id, **body.model_dump())
+        return beziehungen.fuer_person(body.person_id)
+
+    @api.delete("/beziehungen/{beziehung_id}", status_code=204)
+    def delete_beziehung(beziehung_id: str):
+        beziehungen.loeschen(beziehung_id)
+
+    @api.put("/entries/{entry_id}/geschlecht")
+    def set_geschlecht(entry_id: str, body: GeschlechtIn):
+        beziehungen.set_geschlecht(entry_id, body.geschlecht)
+        return beziehungen.fuer_person(entry_id)
+
+    @api.get("/beziehungen")
+    def alle_beziehungen(subject_id: str):
+        """Je Person ein Text wie „Ehefrau: Sara; Kinder: Isaak, Ismael“ (für Export und Liste)."""
+        return beziehungen.texte(subject_id)
+
     @api.post("/lexikon-vorschlaege")
     def lexikon_vorschlaege(body: IdsIn):
         return [steckbrief.lexikon_vorschlag(i) for i in body.ids]
@@ -257,13 +332,21 @@ def create_app(service: RegisterService, steckbrief: SteckbriefService) -> FastA
 
     @api.get("/export")
     def export(subject_id: str | None = None, register_id: str | None = None,
-               sort: Literal["name", "bibel", "stellen"] = "name", format: Literal["csv", "txt"] = "csv"):
+               sort: Literal["name", "bibel", "stellen"] = "name", format: Literal["csv", "txt"] = "csv",
+               mit_beziehungen: bool = False):
         """Liste zum Herunterladen. sort=stellen ergibt das Bibelstellenregister (Stelle -> Einträge)."""
         names = service.register_names()
         if sort == "stellen":
             header, rows = passages_table(service.by_passage(subject_id, register_id), names)
         else:
-            header, rows = entries_table(service.list_entries(subject_id, register_id, sort), names, mit_register=register_id is None)
+            eintraege = service.list_entries(subject_id, register_id, sort)
+            header, rows = entries_table(eintraege, names, mit_register=register_id is None)
+            if mit_beziehungen:   # optionale Spalte: Beziehungen der Personen
+                texte = {}
+                for sid in {e.subject_id for e in eintraege}:
+                    texte |= beziehungen.texte(sid)
+                header = header + ["Beziehungen"]
+                rows = [r + [texte.get(e.id, "")] for r, e in zip(rows, eintraege)]
         if format == "csv":
             body = to_csv(header, rows).encode("utf-8-sig")   # mit BOM, damit Excel Umlaute richtig liest
             media = "text/csv; charset=utf-8"
@@ -281,6 +364,7 @@ def create_app(service: RegisterService, steckbrief: SteckbriefService) -> FastA
     def delete_subject(subject_id: str):
         service.discard_subject(subject_id)
         steckbrief.discard_subject(subject_id)
+        beziehungen.discard_subject(subject_id)
 
     @api.get("/subjects/{subject_id}/status")
     def subject_status(subject_id: str):

@@ -31,6 +31,7 @@ class RegisterEntry:
     lon: float | None = None   # Ortsregistern, alte Werte anderswo bleiben gespeichert (siehe STECKBRIEF.md)
     steckbrief: dict = field(default_factory=dict)    # feld_id -> Wert (nur Personenregister)
     gruppen: list[str] = field(default_factory=list)  # IDs der Personengruppen
+    geschlecht: str = ""   # "m" | "w" | "" (unbekannt); nur für die Beschriftung von Beziehungen (Ehemann/Ehefrau)
 
     @property
     def name_key(self) -> str:
@@ -80,3 +81,49 @@ class FeldDefinition:
         if self.geltung == "gruppe":
             return self.gruppe_id in entry.gruppen
         return self.eintrag_id == entry.id
+
+
+GESCHLECHTER = ("m", "w", "")
+
+
+@dataclass
+class Rolle:
+    """Bezeichnung einer Seite einer Beziehung, z. B. Vater/Mutter/Elternteil, Mehrzahl „Eltern“."""
+    m: str
+    w: str
+    n: str          # ohne bekanntes Geschlecht
+    mehrzahl: str
+
+    def fuer(self, geschlecht: str) -> str:
+        return {"m": self.m, "w": self.w}.get(geschlecht) or self.n
+
+
+@dataclass
+class BeziehungsArt:
+    """Art einer Beziehung zwischen zwei Personen. Seite a und b, z. B. a = Vater/Mutter, b = Sohn/Tochter.
+    Gegenseitig (Ehe, Geschwister): beide Seiten heißen gleich, die Reihenfolge a/b ist ohne Bedeutung."""
+    subject_id: str
+    name: str
+    rolle_a: Rolle
+    rolle_b: Rolle
+    gegenseitig: bool = False
+    standard: str = ""      # Schlüssel der vorgegebenen Arten, sonst leer
+    position: int = 0
+    id: str = field(default_factory=new_id)
+
+
+@dataclass
+class Beziehung:
+    """Eine Verknüpfung zwischen zwei Personen. Nur einmal gespeichert, beide Personen sehen sie
+    (die Gegenrichtung ergibt sich aus der Art)."""
+    subject_id: str
+    art_id: str
+    a_id: str
+    b_id: str
+    stellen: list[str] = field(default_factory=list)   # normalisiert, z. B. „1Mo 20,12“
+    notiz: str = ""
+    id: str = field(default_factory=new_id)
+
+    def andere(self, person_id: str) -> tuple[str, str]:
+        """(ID der anderen Person, ihre Seite a/b) aus Sicht von person_id."""
+        return (self.b_id, "b") if self.a_id == person_id else (self.a_id, "a")

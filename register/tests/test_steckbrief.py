@@ -4,7 +4,8 @@ import pytest
 from fastapi.testclient import TestClient
 
 from app.adapters.inbound.api import create_app
-from app.adapters.outbound.json_repository import JsonRegisterRepository, JsonSteckbriefRepository
+from app.adapters.outbound.json_repository import JsonBeziehungenRepository, JsonRegisterRepository, JsonSteckbriefRepository
+from app.application.beziehungen import BeziehungenService
 from app.application.services import RegisterService, guess_art
 from app.application.steckbrief import SteckbriefService
 from app.domain.errors import InvalidInput
@@ -86,7 +87,9 @@ def test_migration_setzt_art_und_behaelt_alte_koordinaten(repos, svc):
 def test_standardfelder_werden_einmal_angelegt(sb, welt):
     namen = [f.name for f, _ in sb.felder("f1")]
     assert namen[0] == "Bedeutung des Namens" and "Herkunft" in namen and "Notizen" in namen
-    assert len(sb.felder("f1")) == 7
+    assert len(sb.felder("f1")) == 6   # Beziehungen sind ein eigener Abschnitt (BEZIEHUNGEN.md)
+    with pytest.raises(InvalidInput, match="eigenen Abschnitt"):
+        sb.create_feld("f1", "Familie", "beziehungen")
 
 
 def test_werte_setzen_und_pruefen(sb, welt):
@@ -94,16 +97,12 @@ def test_werte_setzen_und_pruefen(sb, welt):
     werte = {
         _feld(sb, "Bedeutung des Namens").id: " Vater vieler Völker ",
         _feld(sb, "Herkunft").id: [ur.id],
-        _feld(sb, "Familie und Beziehungen").id: [{"art": "Ehefrau", "person_id": sara.id},
-                                                   {"art": "Vater", "name": "Terach"}, {"art": "", "name": ""}],
         _feld(sb, "Wichtige Ereignisse").id: [{"text": "Berufung", "stellen": "1Mose 12,1-3"}],
     }
     s = sb.set_werte(a.id, werte)
     w = {f.name: v for f, v in s["felder"]}
     assert w["Bedeutung des Namens"] == "Vater vieler Völker"
     assert w["Herkunft"] == [ur.id]
-    assert w["Familie und Beziehungen"] == [{"art": "Ehefrau", "person_id": sara.id, "name": ""},
-                                            {"art": "Vater", "person_id": "", "name": "Terach"}]
     assert w["Wichtige Ereignisse"] == [{"text": "Berufung", "stellen": "1Mo 12,1-3"}]
     with pytest.raises(InvalidInput, match="Ortsregister"):
         sb.set_werte(a.id, {_feld(sb, "Herkunft").id: [sara.id]})              # Person statt Ort
@@ -185,7 +184,7 @@ def test_umbenennen_sortieren_ausblenden(sb, welt):
     sb.update_feld(notizen.id, name="Eigene Notizen", ausgeblendet=True)
     sb.reihenfolge("f1", [notizen.id])
     neu = [f for f, _ in sb.felder("f1")]
-    assert neu[0].name == "Eigene Notizen" and neu[0].ausgeblendet and len(neu) == 7
+    assert neu[0].name == "Eigene Notizen" and neu[0].ausgeblendet and len(neu) == 6
 
 
 def test_person_loeschen_nimmt_ihre_eigenen_felder_mit(svc, sb, welt):
@@ -198,12 +197,11 @@ def test_person_loeschen_nimmt_ihre_eigenen_felder_mit(svc, sb, welt):
 def test_lexikon_vorschlag_person_und_ort(sb, welt):
     a, sara, ur = welt["abraham"], welt["sara"], welt["ur"]
     sb.set_werte(a.id, {_feld(sb, "Herkunft").id: [ur.id],
-                        _feld(sb, "Familie und Beziehungen").id: [{"art": "Ehefrau", "person_id": sara.id}],
                         _feld(sb, "Wichtige Ereignisse").id: [{"text": "Berufung", "stellen": "1Mo 12,1"}]})
     v = sb.lexikon_vorschlag(a.id)
     assert v["wort"] == "Abraham" and v["art"] == "personen"
     assert v["stellen"] == ["1Mo 12,1-3", "Hebr 11,8"] and v["weitere_stellen"] == ["1Mo 22"]
-    assert "Herkunft: Ur" in v["erklaerung"] and "Ehefrau: Sara" in v["erklaerung"]
+    assert "Herkunft: Ur" in v["erklaerung"] and "Beziehungen" not in v["erklaerung"]
     assert "Wichtige Ereignisse:\n- Berufung (1Mo 12,1)" in v["erklaerung"]
     assert v["erklaerung"].endswith("Weitere Stellen: 1Mo 22")
     o = sb.lexikon_vorschlag(ur.id)
@@ -218,11 +216,11 @@ def test_lexikon_nur_personen_und_orte(svc, sb, welt):
 
 # API
 def test_api_ablauf(repos, svc, sb, welt):
-    c = TestClient(create_app(svc, sb))
+    c = TestClient(create_app(svc, sb, BeziehungenService(repos[0], JsonBeziehungenRepository(repos[0].path.with_name("beziehungen.json")))))
     regs = c.get("/api/registers", params={"subject_id": "f1"}).json()
     assert {r["name"]: r["art"] for r in regs}["Orte"] == "orte"
     felder = c.get("/api/steckbrief/felder", params={"subject_id": "f1"}).json()
-    assert len(felder) == 7 and felder[0]["werte_anzahl"] == 0
+    assert len(felder) == 6 and felder[0]["werte_anzahl"] == 0
     g = c.post("/api/steckbrief/gruppen", json={"subject_id": "f1", "name": "Propheten"}).json()
     f = c.post("/api/steckbrief/felder", json={"subject_id": "f1", "name": "Berufung", "typ": "text",
                                                 "geltung": "gruppe", "gruppe_id": g["id"]}).json()
@@ -246,7 +244,7 @@ def test_ortsbeschreibung(sb, welt):
     ur, a = welt["ur"], welt["abraham"]
     orte_felder = [f for f, _ in sb.felder("f1", "orte")]
     assert [f.name for f in orte_felder][:2] == ["Beschreibung", "Heutiger Name / Lage"]
-    assert len([f for f, _ in sb.felder("f1")]) == 7                       # Personen unberührt
+    assert len([f for f, _ in sb.felder("f1")]) == 6                       # Personen unberührt
     personen = next(f for f in orte_felder if f.name == "Personen")
     beschreibung = next(f for f in orte_felder if f.name == "Beschreibung")
     s = sb.set_werte(ur.id, {beschreibung.id: "Stadt der Chaldäer", personen.id: [a.id, welt["sara"].id]})

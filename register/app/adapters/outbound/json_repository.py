@@ -6,15 +6,16 @@ from pathlib import Path
 
 from dataclasses import asdict
 
-from app.application.ports import RegisterRepository, SteckbriefRepository
+from app.application.ports import BeziehungenRepository, RegisterRepository, SteckbriefRepository
 from app.adapters.outbound.storage import atomic_write_text, daily_backup
 from app.domain.bible import BibleRef
-from app.domain.models import FeldDefinition, Gruppe, Register, RegisterEntry
+from app.domain.models import Beziehung, BeziehungsArt, FeldDefinition, Gruppe, Register, RegisterEntry, Rolle
 
 
 def _to_dict(e: RegisterEntry) -> dict:
     return {"id": e.id, "subject_id": e.subject_id, "register_id": e.register_id, "kind": e.legacy_kind,
             "name": e.name, "lat": e.lat, "lon": e.lon, "steckbrief": e.steckbrief, "gruppen": e.gruppen,
+            "geschlecht": e.geschlecht,
             "refs": [{"book": r.book, "chapter": r.chapter, "verse": r.verse,
                       "chapter_end": r.chapter_end, "verse_end": r.verse_end} for r in e.refs]}
 
@@ -23,7 +24,7 @@ def _from_dict(d: dict) -> RegisterEntry:
     return RegisterEntry(
         id=d["id"], subject_id=d["subject_id"], register_id=d.get("register_id", ""),
         legacy_kind=d.get("kind", ""), name=d["name"], lat=d.get("lat", None), lon=d.get("lon", None),
-        steckbrief=d.get("steckbrief") or {}, gruppen=d.get("gruppen") or [],
+        steckbrief=d.get("steckbrief") or {}, gruppen=d.get("gruppen") or [], geschlecht=d.get("geschlecht", ""),
         refs=[BibleRef(r["book"], r["chapter"], r["verse"], r["chapter_end"], r["verse_end"])
               for r in d.get("refs", [])])
 
@@ -160,3 +161,65 @@ class JsonSteckbriefRepository(SteckbriefRepository):
             felder, gruppen = self._read()
             self._write({i: f for i, f in felder.items() if f.subject_id != subject_id},
                         {i: g for i, g in gruppen.items() if g.subject_id != subject_id})
+
+
+def _art_from_dict(d: dict) -> BeziehungsArt:
+    return BeziehungsArt(**{**d, "rolle_a": Rolle(**d["rolle_a"]), "rolle_b": Rolle(**d["rolle_b"])})
+
+
+class JsonBeziehungenRepository(BeziehungenRepository):
+    """Beziehungsarten und Beziehungen in beziehungen.json neben register.json: {"arten": [...], "beziehungen": [...]}."""
+    def __init__(self, path: Path):
+        self.path = Path(path)
+        self._lock = threading.Lock()
+
+    def _read(self) -> tuple[dict[str, BeziehungsArt], dict[str, Beziehung]]:
+        if not self.path.exists():
+            return {}, {}
+        d = json.loads(self.path.read_text("utf-8"))
+        arten = {a["id"]: _art_from_dict(a) for a in d.get("arten", [])}
+        bez = {b["id"]: Beziehung(**b) for b in d.get("beziehungen", [])}
+        return arten, bez
+
+    def _write(self, arten: dict[str, BeziehungsArt], bez: dict[str, Beziehung]) -> None:
+        daily_backup(self.path)
+        data = {"arten": [asdict(a) for a in arten.values()], "beziehungen": [asdict(b) for b in bez.values()]}
+        atomic_write_text(self.path, json.dumps(data, ensure_ascii=False, indent=2))
+
+    def list_arten(self, subject_id: str | None = None) -> list[BeziehungsArt]:
+        with self._lock:
+            return [a for a in self._read()[0].values() if subject_id is None or a.subject_id == subject_id]
+
+    def save_art(self, art: BeziehungsArt) -> None:
+        with self._lock:
+            arten, bez = self._read()
+            arten[art.id] = art
+            self._write(arten, bez)
+
+    def delete_art(self, art_id: str) -> None:
+        with self._lock:
+            arten, bez = self._read()
+            arten.pop(art_id, None)
+            self._write(arten, bez)
+
+    def list(self, subject_id: str | None = None) -> list[Beziehung]:
+        with self._lock:
+            return [b for b in self._read()[1].values() if subject_id is None or b.subject_id == subject_id]
+
+    def save(self, beziehung: Beziehung) -> None:
+        with self._lock:
+            arten, bez = self._read()
+            bez[beziehung.id] = beziehung
+            self._write(arten, bez)
+
+    def delete(self, beziehung_id: str) -> None:
+        with self._lock:
+            arten, bez = self._read()
+            bez.pop(beziehung_id, None)
+            self._write(arten, bez)
+
+    def delete_subject(self, subject_id: str) -> None:
+        with self._lock:
+            arten, bez = self._read()
+            self._write({i: a for i, a in arten.items() if a.subject_id != subject_id},
+                        {i: b for i, b in bez.items() if b.subject_id != subject_id})

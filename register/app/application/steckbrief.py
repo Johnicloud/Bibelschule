@@ -13,7 +13,6 @@ STANDARDFELDER = {
         ("bedeutung", "Bedeutung des Namens", "text", False),
         ("lebenszeit", "Lebenszeit / Epoche", "text", False),
         ("herkunft", "Herkunft", "ort", False),
-        ("familie", "Familie und Beziehungen", "beziehungen", False),
         ("rolle", "Rolle / Amt", "text", False),
         ("ereignisse", "Wichtige Ereignisse", "ereignisse", False),
         ("notizen", "Notizen", "langtext", False),
@@ -44,6 +43,7 @@ class SteckbriefService:
         self.repo = repo
         self.store = felder
         self._seed_lock = threading.Lock()   # gleichzeitige erste Aufrufe legen die Standardfelder nur einmal an
+        self.beziehungen_texte = None   # optional: subject_id -> {person_id: "Ehefrau: Sara; …"} (für das Lexikon)
 
     # Hilfen
     def _entry(self, entry_id: str) -> RegisterEntry:
@@ -146,6 +146,8 @@ class SteckbriefService:
         subject_id = _text(subject_id)
         if typ not in FELDTYPEN:
             raise InvalidInput("Unbekannter Feldtyp.")
+        if typ == "beziehungen":   # früherer Feldtyp, jetzt eigener Abschnitt mit Gegenrichtung (BEZIEHUNGEN.md)
+            raise InvalidInput("Beziehungen haben im Steckbrief einen eigenen Abschnitt.")
         if bereich not in BEREICHE:
             raise InvalidInput("Bereich ist personen oder orte.")
         name = self._check_name(subject_id, name, bereich=bereich)
@@ -412,6 +414,10 @@ class SteckbriefService:
                 continue
             text = self._wert_text(feld, wert, namen)
             zeilen.append(f"{feld.name}:{text}" if text.startswith("\n") else f"{feld.name}: {text}")
+        if art == "personen" and self.beziehungen_texte:
+            text = self.beziehungen_texte(entry.subject_id).get(entry.id)
+            if text:
+                zeilen.append(f"Beziehungen: {text}")
         if art == "orte" and entry.lat is not None:
             zeilen.append(f"Koordinaten: {entry.lat}, {entry.lon}")
         stellen = [r.format() for r in entry.refs if r.verse is not None]
