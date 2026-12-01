@@ -1,6 +1,8 @@
 <script setup>
-import { computed, inject, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import RegisterTabs from './RegisterTabs.vue'
+import AlphabetLeiste from './AlphabetLeiste.vue'
+import { buchstabeVon, indexFuerBuchstabe, indexFuerPraefix } from '../../application/alphabet'
 import EmptyState from '../ui/EmptyState.vue'
 import { formatKoordinaten, kartenKachelUrl, kartenLink } from '../../application/registerService'
 
@@ -157,6 +159,43 @@ async function exportieren(format) {
   } catch (e) { exportError.value = e.message }
 }
 
+// Buchstaben-Sprung (nur in der alphabetischen Ansicht): A–Z-Leiste am Rand und am Desktop Tippen
+// eines Buchstabens, solange kein Eingabefeld den Fokus hat. Schnell getippte Buchstaben gelten als Präfix („Ch“).
+const sprungAktiv = computed(() => view.value === 'name' && entries.value.length > 0 && !loadError.value)
+const vorhandeneBuchstaben = computed(() => new Set(entries.value.map((e) => buchstabeVon(e.name))))
+const eintragRefs = new Map()
+const markiertId = ref('')
+const praefix = ref('')
+let praefixTimer = 0
+let markTimer = 0
+
+function zuEintrag(index, sanft = true) {
+  const e = entries.value[index]
+  const el = e && eintragRefs.get(e.id)
+  if (!el) return
+  el.scrollIntoView({ block: 'start', behavior: sanft ? 'smooth' : 'auto' })
+  markiertId.value = e.id
+  clearTimeout(markTimer)
+  markTimer = setTimeout(() => { markiertId.value = '' }, 1200)
+}
+function zuBuchstabe(b, sanft) { zuEintrag(indexFuerBuchstabe(entries.value.map((e) => e.name), b), sanft) }
+
+function istEingabe(el) {
+  return el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))
+}
+function taste(ev) {
+  if (!sprungAktiv.value || ev.ctrlKey || ev.metaKey || ev.altKey || ev.isComposing) return
+  if (istEingabe(ev.target) || istEingabe(document.activeElement) || editingId.value || editingLocationId.value) return
+  if (ev.key.length !== 1 || !/\p{L}/u.test(ev.key)) return
+  ev.preventDefault()
+  praefix.value += ev.key
+  clearTimeout(praefixTimer)
+  praefixTimer = setTimeout(() => { praefix.value = '' }, 900)
+  zuEintrag(indexFuerPraefix(entries.value.map((e) => e.name), praefix.value))
+}
+onMounted(() => window.addEventListener('keydown', taste))
+onBeforeUnmount(() => { window.removeEventListener('keydown', taste); clearTimeout(praefixTimer); clearTimeout(markTimer) })
+
 watch(selectedId, (id) => { if (id) remember(id); renaming.value = false; error.value = ''; loadEntries(); ladenNamen() })
 watch(view, loadEntries)
 onMounted(() => loadRegisters())
@@ -225,8 +264,10 @@ onMounted(() => loadRegisters())
       <EmptyState v-else-if="empty" title="Noch keine Einträge in diesem Register"
         text="Trage oben einen Namen mit seinen Bibelstellen ein." />
 
-      <ul v-else-if="view !== 'stellen'" class="grid gap-3 md:grid-cols-2">
-        <li v-for="e in entries" :key="e.id" class="panel p-4">
+      <ul v-else-if="view !== 'stellen'" class="grid gap-3 md:grid-cols-2" :class="sprungAktiv ? 'pr-1' : ''">
+        <li v-for="e in entries" :key="e.id" :ref="(el) => (el ? eintragRefs.set(e.id, el) : eintragRefs.delete(e.id))"
+          class="panel scroll-mt-20 p-4 transition-shadow"
+          :class="markiertId === e.id ? 'ring-2 ring-primary' : ''">
           <template v-if="editingId !== e.id">
             <div class="flex items-start justify-between gap-2">
               <span class="font-semibold">{{ e.name }}</span>
@@ -290,6 +331,7 @@ onMounted(() => loadRegisters())
           </span>
         </li>
       </ul>
+      <AlphabetLeiste v-if="sprungAktiv" :vorhanden="vorhandeneBuchstaben" :hinweis="praefix ? praefix[0].toUpperCase() + praefix.slice(1) : ''" @springen="zuBuchstabe" />
     </template>
   </template>
 </template>
