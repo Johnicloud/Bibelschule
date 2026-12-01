@@ -1,8 +1,9 @@
+import json
 import tempfile
 from pathlib import Path
 
 from app.adapters.outbound.json_repository import JsonGlossarRepository
-from app.domain.models import GlossarEintrag, Stellenverweis
+from app.domain.models import GlossarEintrag, RegisterVerweis, Stellenverweis
 
 
 def repo():
@@ -27,3 +28,24 @@ def test_delete_entfernt_den_eintrag():
     r.delete(e.id)
     assert r.get(e.id) is None
     assert r.list() == []
+
+
+def test_register_verweise_survives_a_save_and_reload():
+    r = repo()
+    e = GlossarEintrag(wort="Areopag", transliteration="", erklaerung="Hügel in Athen",
+                        register_verweise=[RegisterVerweis("fach-1", "register-orte", "eintrag-42")])
+    r.save(e)
+
+    geladen = r.get(e.id)
+    assert len(geladen.register_verweise) == 1
+    v = geladen.register_verweise[0]
+    assert (v.subject_id, v.register_id, v.eintrag_id) == ("fach-1", "register-orte", "eintrag-42")
+
+
+def test_alter_eintrag_ohne_register_verweise_feld_bleibt_lesbar():
+    """Migrationssicherheit: eine Datei von vor dieser Erweiterung hat das Feld noch gar nicht."""
+    path = Path(tempfile.mkdtemp()) / "eintraege.json"
+    path.write_text(json.dumps([{"id": "abc", "wort": "λόγος", "transliteration": "logos",
+                                  "erklaerung": "Wort", "stellen": []}]), "utf-8")
+    geladen = JsonGlossarRepository(path).get("abc")
+    assert geladen.register_verweise == []

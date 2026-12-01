@@ -2,7 +2,7 @@
 from __future__ import annotations  # Methoden heißen `list`; ohne das wäre `list[...]` danach verdeckt
 from abc import ABC, abstractmethod
 
-from app.domain.models import Register, RegisterEntry
+from app.domain.models import FeldDefinition, Gruppe, Register, RegisterEntry
 
 
 class RegisterRepository(ABC):
@@ -33,6 +33,30 @@ class RegisterRepository(ABC):
     @abstractmethod
     def delete_register(self, register_id: str) -> None:
         """Löscht das Register samt seinen Einträgen."""
+
+    @abstractmethod
+    def delete_subject(self, subject_id: str) -> None: ...
+
+
+class SteckbriefRepository(ABC):
+    """Ausgehender Port: Felddefinitionen und Personengruppen der Steckbriefe (Werte liegen am Eintrag)."""
+    @abstractmethod
+    def list_felder(self, subject_id: str | None = None) -> list[FeldDefinition]: ...
+
+    @abstractmethod
+    def save_feld(self, feld: FeldDefinition) -> None: ...
+
+    @abstractmethod
+    def delete_feld(self, feld_id: str) -> None: ...
+
+    @abstractmethod
+    def list_gruppen(self, subject_id: str | None = None) -> list[Gruppe]: ...
+
+    @abstractmethod
+    def save_gruppe(self, gruppe: Gruppe) -> None: ...
+
+    @abstractmethod
+    def delete_gruppe(self, gruppe_id: str) -> None: ...
 
     @abstractmethod
     def delete_subject(self, subject_id: str) -> None: ...

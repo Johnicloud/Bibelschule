@@ -108,3 +108,27 @@ def test_delete_raeumt_alle_verweise_auf(svc, verweise):
 def test_delete_unbekannter_eintrag_wirft_not_found(svc):
     with pytest.raises(NotFound):
         svc.delete("nope")
+
+
+def test_register_verweis_hinzufuegen_und_entfernen(svc):
+    e = svc.create("Areopag", "", "Gerichtsort/Hügel in Athen", [])
+    aktualisiert = svc.register_verweis_hinzufuegen(e.id, "fach-1", "register-orte", "eintrag-42")
+    assert len(aktualisiert.register_verweise) == 1
+    v = aktualisiert.register_verweise[0]
+    assert (v.subject_id, v.register_id, v.eintrag_id) == ("fach-1", "register-orte", "eintrag-42")
+
+    ohne = svc.register_verweis_entfernen(e.id, v.id)
+    assert ohne.register_verweise == []
+
+
+def test_register_verweis_hinzufuegen_dasselbe_zweimal_legt_nicht_doppelt_an(svc):
+    e = svc.create("Areopag", "", "", [])
+    svc.register_verweis_hinzufuegen(e.id, "fach-1", "register-orte", "eintrag-42")
+    aktualisiert = svc.register_verweis_hinzufuegen(e.id, "fach-1", "register-orte", "eintrag-42")
+    assert len(aktualisiert.register_verweise) == 1
+
+
+def test_register_verweis_hinzufuegen_ohne_angaben_schlaegt_fehl(svc):
+    e = svc.create("Areopag", "", "", [])
+    with pytest.raises(InvalidInput):
+        svc.register_verweis_hinzufuegen(e.id, "", "register-orte", "eintrag-42")

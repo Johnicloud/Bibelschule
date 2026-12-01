@@ -2,10 +2,12 @@
 import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import RegisterTabs from './RegisterTabs.vue'
 import AlphabetLeiste from './AlphabetLeiste.vue'
+import SteckbriefDialog from './SteckbriefDialog.vue'
+import LexikonUebernahme from './LexikonUebernahme.vue'
 import { buchstabeVon, indexFuerBuchstabe, indexFuerPraefix } from '../../application/alphabet'
 import EmptyState from '../ui/EmptyState.vue'
 import AppIcon from '../ui/AppIcon.vue'
-import { formatKoordinaten, kartenKachelUrl, kartenLink } from '../../application/registerService'
+import { REGISTER_ARTEN, formatKoordinaten, kartenKachelUrl, kartenLink } from '../../application/registerService'
 // Baustein „Export und Ansicht“ aus app-kern (Kopie, siehe src/app-kern/LIESMICH.md)
 import ListenWerkzeug from '../../app-kern/export/ListenWerkzeug.vue'
 import ListenAnsicht from '../../app-kern/export/ListenAnsicht.vue'
@@ -32,6 +34,7 @@ const locationError = ref('')
 const nameInput = ref(null)
 const renaming = ref(false)
 const renameValue = ref('')
+const renameArt = ref('')
 const editingId = ref('')
 const editForm = ref({ name: '', refs: '' })
 const editError = ref('')
@@ -39,6 +42,10 @@ const vorhandeneNamen = ref(new Set())
 
 const storeKey = computed(() => `bibelschule.register.${props.subjectId}`)
 const current = computed(() => registers.value.find((r) => r.id === selectedId.value) || null)
+// Art des Registers: Koordinaten nur bei Orten, Steckbrief nur bei Personen, ins Lexikon Personen und Orte
+const istOrte = computed(() => current.value?.art === 'orte')
+const istPersonen = computed(() => current.value?.art === 'personen')
+const lexikonFaehig = computed(() => istOrte.value || istPersonen.value)
 const empty = computed(() => (view.value === 'stellen' ? !passages.value.length : !entries.value.length))
 const focusName = () => nextTick(() => nameInput.value?.focus())
 // Name im Register ist eindeutig (Groß/Klein egal) – bei Eingabe sofort zeigen, ob es ihn schon gibt
@@ -83,11 +90,11 @@ async function createRegister(name) {
     return true
   } catch (e) { createError.value = e.message; return false }
 }
-function startRename() { renameValue.value = current.value.name; renaming.value = true; error.value = '' }
+function startRename() { renameValue.value = current.value.name; renameArt.value = current.value.art; renaming.value = true; error.value = '' }
 async function saveRename() {
   error.value = ''
   try {
-    await register.rename(selectedId.value, renameValue.value)
+    await register.rename(selectedId.value, renameValue.value, renameArt.value)
     renaming.value = false
     await loadRegisters(selectedId.value)
   } catch (e) { error.value = e.message }
@@ -105,7 +112,7 @@ async function removeRegister() {
 async function add() {
   error.value = ''
   try {
-    await register.add(selectedId.value, form.value)
+    await register.add(selectedId.value, istOrte.value ? form.value : { ...form.value, koordinaten: '' })
     form.value = { name: '', refs: '', koordinaten: '' }
     await Promise.all([loadRegisters(selectedId.value), loadEntries(), ladenNamen()]) // auch die Zahlen auf den Reitern
     emit('changed')
@@ -142,7 +149,8 @@ async function saveLocation(entry) {
   } catch (e) { locationError.value = e.message }
 }
 async function removeEntry(entry) {
-  if (!confirm(`„${entry.name}“ aus dem Register löschen?`)) return
+  const mit = entry.steckbrief_anzahl ? ` Der Steckbrief (${entry.steckbrief_anzahl} ${entry.steckbrief_anzahl === 1 ? 'Feld' : 'Felder'}) wird mit gelöscht.` : ''
+  if (!confirm(`„${entry.name}“ aus dem Register löschen?${mit}`)) return
   await register.removeEntry(entry.id)
   await Promise.all([loadRegisters(selectedId.value), loadEntries(), ladenNamen()])
   emit('changed')
@@ -172,12 +180,29 @@ const exportDaten = computed(() => {
     { key: 'name', titel: 'Name', wert: (e) => e.name },
     { key: 'stellen', titel: 'Bibelstellen', option: 'Bibelstellen', optional: true, wert: (e) => e.refs.map((r) => r.text) },
   ]
-  if (entries.value.some((e) => e.lat != null)) {
+  if (istOrte.value && entries.value.some((e) => e.lat != null)) {
     spalten.push({ key: 'koordinaten', titel: 'Koordinaten', option: 'Koordinaten', optional: true, standard: false,
       wert: (e) => (e.lat != null ? `${e.lat}, ${e.lon}` : '') })
   }
   return { ...basis, merkSchluessel: 'bibelschule.register', zeilen: entries.value, spalten }
 })
+
+// Steckbrief (nur Personen) und Übernahme ins Lexikon (Personen und Orte, einzeln oder als Auswahl)
+const steckbriefEintrag = ref(null)
+const auswaehlen = ref(false)
+const ausgewaehlt = ref(new Set())
+const lexikonEintraege = ref(null)
+function auswahlUmschalten(e) {
+  const s = new Set(ausgewaehlt.value)
+  s.has(e.id) ? s.delete(e.id) : s.add(e.id)
+  ausgewaehlt.value = s
+}
+function alleAuswaehlen() {
+  ausgewaehlt.value = ausgewaehlt.value.size === entries.value.length ? new Set() : new Set(entries.value.map((e) => e.id))
+}
+function auswahlBeenden() { auswaehlen.value = false; ausgewaehlt.value = new Set() }
+function insLexikon(liste) { lexikonEintraege.value = liste }
+function lexikonFertig() { auswahlBeenden() }
 
 // Buchstaben-Sprung (nur in der alphabetischen Ansicht): A–Z-Leiste am Rand und am Desktop Tippen
 // eines Buchstabens, solange kein Eingabefeld den Fokus hat. Schnell getippte Buchstaben gelten als Präfix („Ch“).
@@ -206,6 +231,7 @@ function istEingabe(el) {
 function taste(ev) {
   if (!sprungAktiv.value || ev.ctrlKey || ev.metaKey || ev.altKey || ev.isComposing) return
   if (istEingabe(ev.target) || istEingabe(document.activeElement) || editingId.value || editingLocationId.value) return
+  if (steckbriefEintrag.value || lexikonEintraege.value) return
   if (ev.key.length !== 1 || !/\p{L}/u.test(ev.key)) return
   ev.preventDefault()
   praefix.value += ev.key
@@ -216,7 +242,8 @@ function taste(ev) {
 onMounted(() => window.addEventListener('keydown', taste))
 onBeforeUnmount(() => { window.removeEventListener('keydown', taste); clearTimeout(praefixTimer); clearTimeout(markTimer) })
 
-watch(selectedId, (id) => { if (id) remember(id); renaming.value = false; error.value = ''; loadEntries(); ladenNamen() })
+watch(selectedId, (id) => { if (id) remember(id); renaming.value = false; error.value = ''; auswahlBeenden(); loadEntries(); ladenNamen() })
+watch(view, (v) => { if (v === 'stellen') auswahlBeenden() })
 watch(view, loadEntries)
 onMounted(() => loadRegisters())
 </script>
@@ -237,12 +264,17 @@ onMounted(() => loadRegisters())
     <template v-else>
       <div class="mt-6 flex flex-wrap items-center gap-2">
         <template v-if="!renaming">
-          <h2 class="mr-auto text-lg font-semibold">{{ current.name }}</h2>
+          <h2 class="mr-auto text-lg font-semibold">{{ current.name }}
+            <span class="ml-1 align-middle text-xs font-normal opacity-60">{{ REGISTER_ARTEN.find((a) => a.wert === current.art)?.titel }}</span>
+          </h2>
           <button class="btn btn-ghost !py-1.5" @click="startRename">Umbenennen</button>
           <button class="btn btn-danger !py-1.5" @click="removeRegister">Register löschen</button>
         </template>
-        <form v-else class="flex w-full items-center gap-2" @submit.prevent="saveRename">
-          <input v-model="renameValue" class="input" aria-label="Neuer Name des Registers" @keydown.esc="renaming = false" />
+        <form v-else class="flex w-full flex-wrap items-center gap-2" @submit.prevent="saveRename">
+          <input v-model="renameValue" class="input min-w-0 flex-1" aria-label="Neuer Name des Registers" @keydown.esc="renaming = false" />
+          <select v-model="renameArt" class="input !w-auto" aria-label="Art des Registers" title="Art: Koordinaten nur bei Orten, Steckbrief nur bei Personen">
+            <option v-for="a in REGISTER_ARTEN" :key="a.wert" :value="a.wert">{{ a.titel }}</option>
+          </select>
           <button class="btn btn-primary">Speichern</button>
           <button type="button" class="btn btn-ghost" @click="renaming = false">Abbrechen</button>
         </form>
@@ -255,18 +287,23 @@ onMounted(() => loadRegisters())
         </div>
         <input v-model="form.refs" class="input" placeholder="Bibelstellen, z. B. 1Mo 12,1-3; Hebr 11,8" aria-label="Bibelstellen" />
         <button class="btn btn-primary">Eintragen</button>
-        <input v-model="form.koordinaten" class="input sm:col-span-2" placeholder="Koordinaten (optional), z. B. 52.52, 13.405"
+        <input v-if="istOrte" v-model="form.koordinaten" class="input sm:col-span-2" placeholder="Koordinaten (optional), z. B. 52.52, 13.405"
           aria-label="Koordinaten" />
         <p class="text-xs text-slate-500 dark:text-slate-400 sm:col-span-3">
           Mehrere Stellen mit Semikolon trennen, kurz oder ausgeschrieben (Apg 8,26-40 oder Apostelgeschichte 8,26-40).
-          Gibt es den Namen in diesem Register schon, kommen die Stellen dazu. Koordinaten (Breite, Länge) sind
-          nur bei Orten sinnvoll, von Hand eingetragen – es gibt keine automatische Ortssuche.
+          Gibt es den Namen in diesem Register schon, kommen die Stellen dazu.
+          <template v-if="istOrte">Koordinaten (Breite, Länge) von Hand eintragen, es gibt keine automatische Ortssuche. Die Ortsbeschreibung öffnest du über das Notiz-Symbol.</template>
+          <template v-else-if="istPersonen">Den Steckbrief einer Person öffnest du über das Personen-Symbol.</template>
         </p>
         <p v-if="error" class="text-sm text-rose-600 dark:text-rose-400 sm:col-span-3">{{ error }}</p>
       </form>
 
       <ListenWerkzeug v-model:ansicht="ansicht" :exportieren="empty ? null : exportDaten" class="mb-4 mt-8">
         <span class="mr-auto text-sm text-slate-500 dark:text-slate-400">{{ current.entry_count }} {{ current.entry_count === 1 ? 'Eintrag' : 'Einträge' }}</span>
+        <button v-if="lexikonFaehig && view !== 'stellen' && !empty" type="button" class="btn !py-2"
+          :class="auswaehlen ? 'btn-primary' : 'btn-outline'" :aria-pressed="auswaehlen" @click="auswaehlen ? auswahlBeenden() : (auswaehlen = true)">
+          <AppIcon name="glossar" class="h-4 w-4" /> Ins Lexikon
+        </button>
         <select v-model="view" class="input !w-auto" aria-label="Sortierung">
           <option value="name">Alphabetisch</option>
           <option value="bibel">Nach Bibelreihenfolge</option>
@@ -274,6 +311,12 @@ onMounted(() => loadRegisters())
         </select>
       </ListenWerkzeug>
       <p v-if="bibelFehler" class="mb-4 text-sm text-rose-600 dark:text-rose-400">{{ bibelFehler }}</p>
+      <div v-if="auswaehlen" class="sticky top-16 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-highlight bg-theme px-3 py-2 shadow-sm">
+        <span class="mr-auto text-sm">{{ ausgewaehlt.size ? `${ausgewaehlt.size} ausgewählt` : 'Einträge antippen, die ins Lexikon sollen' }}</span>
+        <button type="button" class="btn btn-ghost !px-2.5 !py-1.5" @click="alleAuswaehlen">{{ ausgewaehlt.size === entries.length ? 'Keine' : 'Alle' }}</button>
+        <button type="button" class="btn btn-primary !px-3 !py-1.5" :disabled="!ausgewaehlt.size"
+          @click="insLexikon(entries.filter((e) => ausgewaehlt.has(e.id)))">Übernehmen …</button>
+      </div>
 
       <p v-if="loadError" class="text-sm text-rose-600 dark:text-rose-400">{{ loadError }}</p>
       <EmptyState v-else-if="empty" title="Noch keine Einträge in diesem Register"
@@ -287,7 +330,12 @@ onMounted(() => loadRegisters())
           <template v-if="editingId !== e.id">
             <!-- Kompakt: Symbole statt Knopf-Text, Tippfläche trotzdem 40×40 px. Liste: Symbole rechts neben dem Namen
                  (absolut, die Zeile wird nicht höher). Kacheln: Symbole unten, damit der Name die ganze Breite hat. -->
-            <span class="min-w-0 break-words font-semibold" :class="ansicht === 'liste' ? 'pr-[76px]' : ''">{{ e.name }}</span>
+            <label v-if="auswaehlen" class="-mx-1 -my-1 flex min-w-0 cursor-pointer items-start gap-2 rounded-lg px-1 py-1" :class="ansicht === 'liste' ? 'pr-[76px]' : ''">
+              <input type="checkbox" class="mt-0.5 h-5 w-5 shrink-0 accent-teal-600" :checked="ausgewaehlt.has(e.id)"
+                :aria-label="`${e.name} auswählen`" @change="auswahlUmschalten(e)" />
+              <span class="min-w-0 break-words font-semibold">{{ e.name }}</span>
+            </label>
+            <span v-else class="min-w-0 break-words font-semibold" :class="ansicht === 'liste' ? (lexikonFaehig ? 'pr-[124px]' : 'pr-[76px]') : ''">{{ e.name }}</span>
             <div v-if="e.refs.length" class="flex flex-wrap gap-1.5">
               <button v-for="r in e.refs" :key="r.text" type="button" :title="`${r.book_name} – in der Bibel öffnen`"
                 class="rounded-lg bg-teal-50 px-2 py-0.5 text-sm tabular-nums text-teal-800 transition hover:bg-teal-100 dark:bg-teal-500/10 dark:text-teal-300 dark:hover:bg-teal-500/20"
@@ -296,6 +344,7 @@ onMounted(() => loadRegisters())
               </button>
             </div>
 
+            <template v-if="istOrte">
             <form v-if="editingLocationId === e.id" class="flex items-center gap-2" @submit.prevent="saveLocation(e)">
               <input v-model="editLocationValue" class="input !py-1 text-sm" placeholder="Breite, Länge (leer = löschen)"
                 aria-label="Koordinaten" />
@@ -321,7 +370,15 @@ onMounted(() => loadRegisters())
             <p v-if="locationError && editingLocationId === e.id" class="mt-1 text-xs text-rose-600 dark:text-rose-400">
               {{ locationError }}
             </p>
-            <span class="flex" :class="ansicht === 'liste' ? 'absolute right-1 top-0' : 'mt-auto -mb-1.5 -mr-2 self-end'">
+            </template>
+            <span v-if="!auswaehlen" class="flex" :class="ansicht === 'liste' ? 'absolute right-1 top-0' : 'mt-auto -mb-1.5 -mr-2 self-end'">
+              <button v-if="istPersonen || istOrte" type="button" class="relative grid h-10 w-10 place-items-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-primary dark:text-slate-400 dark:hover:bg-slate-800"
+                :class="e.steckbrief_anzahl ? '!text-teal-700 dark:!text-teal-300' : ''"
+                :title="`${istOrte ? 'Ortsbeschreibung' : 'Steckbrief'}${e.steckbrief_anzahl ? ` (${e.steckbrief_anzahl} ausgefüllt)` : ''}`"
+                :aria-label="`${istOrte ? 'Ortsbeschreibung' : 'Steckbrief'} von ${e.name}`" @click="steckbriefEintrag = e">
+                <AppIcon :name="istOrte ? 'notizen' : 'adressbuch'" class="h-[18px] w-[18px]" />
+                <span v-if="e.steckbrief_anzahl" class="absolute right-2 top-2 h-1.5 w-1.5 rounded-full bg-teal-600" aria-hidden="true" />
+              </button>
               <button type="button" class="grid h-10 w-10 place-items-center rounded-lg text-slate-500 transition hover:bg-slate-100 hover:text-primary dark:text-slate-400 dark:hover:bg-slate-800"
                 title="Bearbeiten" :aria-label="`${e.name} bearbeiten`" @click="startEditEntry(e)">
                 <AppIcon name="stift" class="h-[18px] w-[18px]" />
@@ -362,6 +419,10 @@ onMounted(() => loadRegisters())
           </span>
         </template>
       </ListenAnsicht>
+      <SteckbriefDialog v-if="steckbriefEintrag" :entry="steckbriefEintrag" :subject-id="subjectId" :bereich="current.art"
+        @close="steckbriefEintrag = null" @changed="loadEntries" />
+      <LexikonUebernahme v-if="lexikonEintraege" :eintraege="lexikonEintraege" :subject-id="subjectId"
+        @close="lexikonEintraege = null" @done="lexikonFertig" />
       <AlphabetLeiste v-if="sprungAktiv" :vorhanden="vorhandeneBuchstaben" :hinweis="praefix ? praefix[0].toUpperCase() + praefix.slice(1) : ''" @springen="zuBuchstabe" />
     </template>
   </template>

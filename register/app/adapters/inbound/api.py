@@ -2,31 +2,85 @@
 Interaktive Doku: /api/docs  ·  Schema: /api/openapi.json (auch für übergeordnete Services nutzbar)."""
 from typing import Literal
 
+from typing import Any
+
 from fastapi import APIRouter, FastAPI
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel, Field
 
 from app.adapters.inbound.exports import entries_table, passages_table, to_csv, to_text
 from app.application.services import RegisterService
+from app.application.steckbrief import SteckbriefService
 from app.domain.bible import BOOKS, BibleRef
 from app.domain.errors import InvalidInput, NotFound
-from app.domain.models import Register, RegisterEntry
+from app.domain.models import FeldDefinition, Gruppe, Register, RegisterEntry
 
 
 class RegisterIn(BaseModel):
     subject_id: str
     name: str
+    art: str | None = None   # personen | orte | allgemein; ohne Angabe aus dem Namen erraten
 
 
 class RegisterRename(BaseModel):
     name: str
+    art: str | None = None
+
+
+class FeldIn(BaseModel):
+    subject_id: str
+    name: str
+    typ: str
+    geltung: str = "alle"
+    gruppe_id: str = ""
+    eintrag_id: str = ""
+    optionen: list[str] = Field(default_factory=list)
+    mehrfach: bool = False
+    bereich: str = "personen"   # personen (Steckbrief) oder orte (Ortsbeschreibung)
+
+
+class FeldUpdate(BaseModel):
+    name: str | None = None
+    optionen: list[str] | None = None
+    mehrfach: bool | None = None
+    ausgeblendet: bool | None = None
+    geltung: str | None = None
+    gruppe_id: str = ""
+    eintrag_id: str = ""
+
+
+class ReihenfolgeIn(BaseModel):
+    subject_id: str
+    ids: list[str]
+
+
+class GruppeIn(BaseModel):
+    subject_id: str
+    name: str
+    bereich: str = "personen"
+
+
+class GruppeRename(BaseModel):
+    name: str
+
+
+class WerteIn(BaseModel):
+    werte: dict[str, Any] = Field(default_factory=dict)
+
+
+class GruppenIn(BaseModel):
+    gruppen: list[str] = Field(default_factory=list)
+
+
+class IdsIn(BaseModel):
+    ids: list[str]
 
 
 class EntryIn(BaseModel):
     register_id: str
     name: str
     refs: list[str] = Field(default_factory=list)   # z. B. ["1Mo 12,1-3", "Hebr 11,8"] oder "Joh 3,16; Joh 4,5"
-    lat: float | None = None   # Koordinaten, von Hand eingetragen; optional, nicht nur für Orte-Register
+    lat: float | None = None   # Koordinaten, von Hand eingetragen; optional, nur im Ortsregister
     lon: float | None = None
 
 
@@ -50,15 +104,35 @@ def ref_out(r: BibleRef) -> dict:
 
 
 def register_out(r: Register, count: int) -> dict:
-    return {"id": r.id, "subject_id": r.subject_id, "name": r.name, "entry_count": count}
+    return {"id": r.id, "subject_id": r.subject_id, "name": r.name, "art": r.art, "entry_count": count}
 
 
 def entry_out(e: RegisterEntry) -> dict:
     return {"id": e.id, "subject_id": e.subject_id, "register_id": e.register_id, "name": e.name,
-            "lat": e.lat, "lon": e.lon, "refs": [ref_out(r) for r in e.refs]}
+            "lat": e.lat, "lon": e.lon, "refs": [ref_out(r) for r in e.refs], "gruppen": e.gruppen,
+            "steckbrief_anzahl": len(e.steckbrief)}
 
 
-def create_app(service: RegisterService) -> FastAPI:
+def feld_out(f: FeldDefinition, werte_anzahl: int | None = None) -> dict:
+    out = {"id": f.id, "subject_id": f.subject_id, "name": f.name, "typ": f.typ, "geltung": f.geltung,
+           "gruppe_id": f.gruppe_id, "eintrag_id": f.eintrag_id, "optionen": f.optionen, "mehrfach": f.mehrfach,
+           "position": f.position, "ausgeblendet": f.ausgeblendet, "standard": f.standard, "bereich": f.bereich}
+    if werte_anzahl is not None:
+        out["werte_anzahl"] = werte_anzahl
+    return out
+
+
+def gruppe_out(g: Gruppe, anzahl: int = 0) -> dict:
+    return {"id": g.id, "subject_id": g.subject_id, "name": g.name, "bereich": g.bereich, "anzahl": anzahl}
+
+
+def steckbrief_out(s: dict) -> dict:
+    e = s["entry"]
+    return {"entry": entry_out(e), "bereich": s["bereich"], "gruppen": e.gruppen, "verborgen": s["verborgen"],
+            "felder": [{**feld_out(f), "wert": w} for f, w in s["felder"]]}
+
+
+def create_app(service: RegisterService, steckbrief: SteckbriefService) -> FastAPI:
     app = FastAPI(title="Register", docs_url="/api/docs", openapi_url="/api/openapi.json")
     api = APIRouter(prefix="/api")
 
@@ -90,11 +164,11 @@ def create_app(service: RegisterService) -> FastAPI:
 
     @api.post("/registers", status_code=201)
     def create_register(body: RegisterIn):
-        return register_out(service.create_register(body.subject_id, body.name), 0)
+        return register_out(service.create_register(body.subject_id, body.name, body.art), 0)
 
     @api.put("/registers/{register_id}")
     def rename_register(register_id: str, body: RegisterRename):
-        r = service.rename_register(register_id, body.name)
+        r = service.rename_register(register_id, body.name, body.art)
         return register_out(r, len(service.list_entries(register_id=r.id)))
 
     @api.delete("/registers/{register_id}", status_code=204)
@@ -116,11 +190,65 @@ def create_app(service: RegisterService) -> FastAPI:
 
     @api.delete("/entries/{entry_id}", status_code=204)
     def delete_entry(entry_id: str):
-        service.delete_entry(entry_id)
+        steckbrief.entry_deleted(service.delete_entry(entry_id))
 
     @api.put("/entries/{entry_id}/location")
     def set_location(entry_id: str, body: LocationIn):
         return entry_out(service.set_location(entry_id, body.lat, body.lon))
+
+    # Steckbrief (Personenregister), Modell siehe STECKBRIEF.md
+    @api.get("/steckbrief/felder")
+    def felder(subject_id: str, bereich: str = "personen"):
+        return [feld_out(f, n) for f, n in steckbrief.felder(subject_id, bereich)]
+
+    @api.post("/steckbrief/felder", status_code=201)
+    def create_feld(body: FeldIn):
+        return feld_out(steckbrief.create_feld(**body.model_dump()), 0)
+
+    @api.put("/steckbrief/felder/{feld_id}")
+    def update_feld(feld_id: str, body: FeldUpdate):
+        return feld_out(steckbrief.update_feld(feld_id, **body.model_dump()))
+
+    @api.delete("/steckbrief/felder/{feld_id}")
+    def delete_feld(feld_id: str, bestaetigt: bool = False):
+        return {"geloeschte_werte": steckbrief.delete_feld(feld_id, bestaetigt)}
+
+    @api.put("/steckbrief/reihenfolge", status_code=204)
+    def reihenfolge(body: ReihenfolgeIn):
+        steckbrief.reihenfolge(body.subject_id, body.ids)
+
+    @api.get("/steckbrief/gruppen")
+    def gruppen(subject_id: str, bereich: str = "personen"):
+        return [gruppe_out(g, n) for g, n in steckbrief.gruppen(subject_id, bereich)]
+
+    @api.post("/steckbrief/gruppen", status_code=201)
+    def create_gruppe(body: GruppeIn):
+        return gruppe_out(steckbrief.create_gruppe(body.subject_id, body.name, body.bereich))
+
+    @api.put("/steckbrief/gruppen/{gruppe_id}")
+    def rename_gruppe(gruppe_id: str, body: GruppeRename):
+        return gruppe_out(steckbrief.rename_gruppe(gruppe_id, body.name))
+
+    @api.delete("/steckbrief/gruppen/{gruppe_id}", status_code=204)
+    def delete_gruppe(gruppe_id: str):
+        steckbrief.delete_gruppe(gruppe_id)
+
+    @api.get("/entries/{entry_id}/steckbrief")
+    def get_steckbrief(entry_id: str):
+        return steckbrief_out(steckbrief.steckbrief(entry_id))
+
+    @api.put("/entries/{entry_id}/steckbrief")
+    def set_steckbrief(entry_id: str, body: WerteIn):
+        return steckbrief_out(steckbrief.set_werte(entry_id, body.werte))
+
+    @api.put("/entries/{entry_id}/gruppen")
+    def set_gruppen(entry_id: str, body: GruppenIn):
+        steckbrief.set_gruppen(entry_id, body.gruppen)
+        return steckbrief_out(steckbrief.steckbrief(entry_id))
+
+    @api.post("/lexikon-vorschlaege")
+    def lexikon_vorschlaege(body: IdsIn):
+        return [steckbrief.lexikon_vorschlag(i) for i in body.ids]
 
     @api.get("/passages")
     def passages(subject_id: str | None = None, register_id: str | None = None):
@@ -152,6 +280,7 @@ def create_app(service: RegisterService) -> FastAPI:
     @api.delete("/subjects/{subject_id}", status_code=204)
     def delete_subject(subject_id: str):
         service.discard_subject(subject_id)
+        steckbrief.discard_subject(subject_id)
 
     @api.get("/subjects/{subject_id}/status")
     def subject_status(subject_id: str):

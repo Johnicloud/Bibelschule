@@ -15,6 +15,7 @@ class Register:
     subject_id: str
     name: str
     id: str = field(default_factory=new_id)
+    art: str = ""   # "personen" | "orte" | "allgemein"; leer = noch nicht bestimmt (siehe migrate_art)
 
 
 @dataclass
@@ -26,8 +27,10 @@ class RegisterEntry:
     refs: list[BibleRef] = field(default_factory=list)
     id: str = field(default_factory=new_id)
     legacy_kind: str = ""   # alte Daten: "person" oder "place"; nur noch für die Übernahme in Register (JSON-Feld "kind")
-    lat: float | None = None   # Koordinaten, von Hand eingetragen (keine Geocoding-API); nur sinnvoll bei Orten,
-    lon: float | None = None   # aber Register sind generisch, daher nicht erzwungen – bei jedem Eintrag möglich
+    lat: float | None = None   # Koordinaten, von Hand eingetragen (keine Geocoding-API); setzen nur noch in
+    lon: float | None = None   # Ortsregistern, alte Werte anderswo bleiben gespeichert (siehe STECKBRIEF.md)
+    steckbrief: dict = field(default_factory=dict)    # feld_id -> Wert (nur Personenregister)
+    gruppen: list[str] = field(default_factory=list)  # IDs der Personengruppen
 
     @property
     def name_key(self) -> str:
@@ -38,3 +41,42 @@ class RegisterEntry:
         new = [r for r in dict.fromkeys(refs) if r not in self.refs]
         self.refs = sorted(self.refs + new, key=lambda r: r.sort_key)
         return len(new)
+
+
+ARTEN = ("personen", "orte", "allgemein")
+FELDTYPEN = ("text", "langtext", "zahl", "datum", "auswahl", "person", "ort", "bibelstelle", "beziehungen", "ereignisse")
+GELTUNGEN = ("alle", "gruppe", "person")
+
+
+@dataclass
+class Gruppe:
+    """Selbst angelegte Gruppe eines Fachs, z. B. „Könige“ (Personen) oder „Städte in Galiläa“ (Orte)."""
+    subject_id: str
+    name: str
+    id: str = field(default_factory=new_id)
+    bereich: str = "personen"   # "personen" oder "orte"
+
+
+@dataclass
+class FeldDefinition:
+    """Ein Feld des Steckbriefs bzw. der Ortsbeschreibung. Gilt für alle Personen/Orte des Fachs, eine Gruppe oder einen Eintrag."""
+    subject_id: str
+    name: str
+    typ: str
+    geltung: str = "alle"
+    gruppe_id: str = ""
+    eintrag_id: str = ""
+    optionen: list[str] = field(default_factory=list)
+    mehrfach: bool = False
+    position: int = 0
+    ausgeblendet: bool = False
+    standard: str = ""
+    id: str = field(default_factory=new_id)
+    bereich: str = "personen"   # Steckbrief (personen) oder Ortsbeschreibung (orte)
+
+    def gilt_fuer(self, entry: "RegisterEntry") -> bool:
+        if self.geltung == "alle":
+            return True
+        if self.geltung == "gruppe":
+            return self.gruppe_id in entry.gruppen
+        return self.eintrag_id == entry.id

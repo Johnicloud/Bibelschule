@@ -8,18 +8,22 @@ from pathlib import Path
 
 from app.adapters.outbound.storage import atomic_write_text, daily_backup
 from app.application.ports import GlossarRepository
-from app.domain.models import GlossarEintrag, Stellenverweis
+from app.domain.models import GlossarEintrag, RegisterVerweis, Stellenverweis, new_id
 
 
 def _to_dict(e: GlossarEintrag) -> dict:
     return {"id": e.id, "wort": e.wort, "transliteration": e.transliteration, "erklaerung": e.erklaerung,
-            "stellen": [{"stelle": s.stelle, "verweis_id": s.verweis_id} for s in e.stellen]}
+            "stellen": [{"stelle": s.stelle, "verweis_id": s.verweis_id} for s in e.stellen],
+            "register_verweise": [{"id": r.id, "subject_id": r.subject_id, "register_id": r.register_id,
+                                    "eintrag_id": r.eintrag_id} for r in e.register_verweise]}
 
 
 def _from_dict(d: dict) -> GlossarEintrag:
     return GlossarEintrag(
         id=d["id"], wort=d["wort"], transliteration=d.get("transliteration", ""), erklaerung=d.get("erklaerung", ""),
-        stellen=[Stellenverweis(s["stelle"], s.get("verweis_id")) for s in d.get("stellen", [])])
+        stellen=[Stellenverweis(s["stelle"], s.get("verweis_id")) for s in d.get("stellen", [])],
+        register_verweise=[RegisterVerweis(r["subject_id"], r["register_id"], r["eintrag_id"], r.get("id") or new_id())
+                            for r in d.get("register_verweise", [])])
 
 
 class JsonGlossarRepository(GlossarRepository):

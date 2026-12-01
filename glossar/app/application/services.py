@@ -4,7 +4,8 @@ import logging
 from app.application.ports import BibelVerweise, GlossarRepository
 from app.domain.bible import Stelle, parse_ref
 from app.domain.errors import InvalidInput, NotFound
-from app.domain.models import GlossarEintrag, Stellenverweis
+from app.domain.models import GlossarEintrag, RegisterVerweis, Stellenverweis
+from app.domain.namen import vergleiche
 
 log = logging.getLogger(__name__)
 
@@ -98,3 +99,37 @@ class GlossarService:
         for s in eintrag.stellen:
             self._verweis_loeschen_sicher(s.verweis_id)
         self.repo.delete(eintrag_id)
+
+    def register_verweis_hinzufuegen(self, eintrag_id: str, subject_id: str, register_id: str,
+                                      register_eintrag_id: str) -> GlossarEintrag:
+        eintrag = self.get(eintrag_id)
+        subject_id, register_id, register_eintrag_id = subject_id.strip(), register_id.strip(), register_eintrag_id.strip()
+        if not subject_id or not register_id or not register_eintrag_id:
+            raise InvalidInput("Fach, Register und Eintrag müssen angegeben sein.")
+        if any(r.subject_id == subject_id and r.register_id == register_id and r.eintrag_id == register_eintrag_id
+               for r in eintrag.register_verweise):
+            return eintrag   # schon verknüpft, kein zweiter Verweis auf dasselbe
+        eintrag.register_verweise.append(RegisterVerweis(subject_id, register_id, register_eintrag_id))
+        self.repo.save(eintrag)
+        return eintrag
+
+    def register_verweis_entfernen(self, eintrag_id: str, verweis_id: str) -> GlossarEintrag:
+        eintrag = self.get(eintrag_id)
+        eintrag.register_verweise = [r for r in eintrag.register_verweise if r.id != verweis_id]
+        self.repo.save(eintrag)
+        return eintrag
+
+    def aehnliche(self, name: str, subject_id: str = "", register_id: str = "",
+                  register_eintrag_id: str = "") -> list[tuple[GlossarEintrag, str, float]]:
+        """Mögliche Duplikate für einen Namen aus dem Register, beste zuerst: „verknuepft“ (verweist schon auf
+        diesen Register-Eintrag), „gleich“ (gleicher Name nach Normalisierung) oder „aehnlich“."""
+        treffer = []
+        for e in self.repo.list():
+            if register_eintrag_id and any(r.eintrag_id == register_eintrag_id and r.register_id == register_id
+                                           and r.subject_id == subject_id for r in e.register_verweise):
+                treffer.append((e, "verknuepft", 1.01))
+                continue
+            v = vergleiche(name, e.wort)
+            if v:
+                treffer.append((e, v[0], v[1]))
+        return sorted(treffer, key=lambda t: (-t[2], t[0].sort_key))

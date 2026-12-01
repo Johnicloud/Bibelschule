@@ -20,9 +20,28 @@ class SubjectIn(BaseModel):
     name: str
 
 
+class RegisterVerweisIn(BaseModel):
+    subject_id: str
+    register_id: str
+    eintrag_id: str
+
+
+class AehnlichIn(BaseModel):
+    name: str
+    subject_id: str = ""
+    register_id: str = ""
+    eintrag_id: str = ""
+
+
+class AehnlichListe(BaseModel):
+    begriffe: list[AehnlichIn]
+
+
 def eintrag_out(e: GlossarEintrag) -> dict:
     return {"id": e.id, "wort": e.wort, "transliteration": e.transliteration, "erklaerung": e.erklaerung,
-            "stellen": [s.stelle for s in e.stellen]}
+            "stellen": [s.stelle for s in e.stellen],
+            "register_verweise": [{"id": r.id, "subject_id": r.subject_id, "register_id": r.register_id,
+                                    "eintrag_id": r.eintrag_id} for r in e.register_verweise]}
 
 
 def create_app(service: GlossarService) -> FastAPI:
@@ -44,12 +63,22 @@ def create_app(service: GlossarService) -> FastAPI:
     @api.get("/manifest")
     def manifest():
         """Fachübergreifend wie bibel/bibliothek/schnelllesen: kein `panel` (eigene Oberfläche als globaler
-        Reiter im Kern-Frontend, siehe GlossarView.vue), keine `status`-Kennzahlen je Fach."""
-        return {"name": "glossar", "label": "Glossar", "panel": None, "status": []}
+        Reiter im Kern-Frontend, siehe GlossarView.vue), keine `status`-Kennzahlen je Fach.
+        `label` ist jetzt „Lexikon“ (Umbenennung, der Dienst heißt intern weiter `glossar` – Daten/API/
+        Verweis-`art` bleiben unverändert, nur die Anzeige wurde allgemeiner: nicht mehr nur griechische
+        Wörter, siehe GlossarEintrag/RegisterVerweis)."""
+        return {"name": "glossar", "label": "Lexikon", "panel": None, "status": []}
 
     @api.get("/eintraege")
     def list_eintraege():
         return [eintrag_out(e) for e in service.list_entries()]
+
+    @api.post("/eintraege/aehnlich")
+    def aehnlich(body: AehnlichListe):
+        """Duplikat-Suche für die Übernahme aus dem Register: je Begriff die Treffer mit Grund und Ähnlichkeit."""
+        return [[{"eintrag": eintrag_out(e), "grund": grund, "aehnlichkeit": min(wert, 1.0)}
+                 for e, grund, wert in service.aehnliche(b.name, b.subject_id, b.register_id, b.eintrag_id)]
+                for b in body.begriffe]
 
     @api.post("/eintraege", status_code=201)
     def add_eintrag(body: EintragIn):
@@ -62,6 +91,15 @@ def create_app(service: GlossarService) -> FastAPI:
     @api.delete("/eintraege/{eintrag_id}", status_code=204)
     def delete_eintrag(eintrag_id: str):
         service.delete(eintrag_id)
+
+    @api.post("/eintraege/{eintrag_id}/register-verweise", status_code=201)
+    def register_verweis_hinzufuegen(eintrag_id: str, body: RegisterVerweisIn):
+        return eintrag_out(service.register_verweis_hinzufuegen(eintrag_id, body.subject_id, body.register_id,
+                                                                   body.eintrag_id))
+
+    @api.delete("/eintraege/{eintrag_id}/register-verweise/{verweis_id}", status_code=204)
+    def register_verweis_entfernen(eintrag_id: str, verweis_id: str):
+        service.register_verweis_entfernen(eintrag_id, verweis_id)
 
     # Fach-Vertrag: fachübergreifend, trotzdem die drei Pflicht-Endpunkte als No-ops, damit der Kern beim
     # Abgleich keine Ausnahme braucht (wie bei pdfcreator/aufgabenleser/bibel/bibliothek/schnelllesen).

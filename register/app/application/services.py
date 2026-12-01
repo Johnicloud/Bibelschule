@@ -1,10 +1,13 @@
 """Anwendungsfälle. Kennen nur Domäne und Ports."""
+import logging
 from collections import Counter
 
 from app.application.ports import EventPublisher, RegisterRepository
-from app.domain.bible import BibleRef, parse_ref, split_refs
+from app.domain.bible import BibleRef, name_sort_key, parse_ref, split_refs
 from app.domain.errors import InvalidInput, NotFound
-from app.domain.models import Register, RegisterEntry
+from app.domain.models import ARTEN, Register, RegisterEntry
+
+log = logging.getLogger(__name__)
 
 SORTS = ("name", "bibel")
 LEGACY_REGISTERS = {"person": "Namen", "place": "Orte"}   # so hießen die zwei festen Register früher
@@ -22,6 +25,22 @@ def _check_coords(lat: float | None, lon: float | None) -> None:
         raise InvalidInput("Breite und Länge nur zusammen angeben.")
     if lat is not None and not (-90 <= lat <= 90 and -180 <= lon <= 180):
         raise InvalidInput("Koordinaten sind außerhalb des gültigen Bereichs.")
+
+
+def guess_art(name: str) -> str:
+    """Art eines Registers aus seinem Namen: „Namen“/„Personen“ -> personen, „Orte“/„Städte“ -> orte."""
+    n = name_sort_key(name)
+    if n in ("namen", "name") or "person" in n:
+        return "personen"
+    if n.startswith("ort") or any(w in n for w in ("staedte", "stadte", "laender", "lander", "landschaft")):
+        return "orte"
+    return "allgemein"
+
+
+def _check_art(art: str) -> str:
+    if art not in ARTEN:
+        raise InvalidInput("Die Art eines Registers ist personen, orte oder allgemein.")
+    return art
 
 
 class RegisterService:
@@ -49,19 +68,23 @@ class RegisterService:
         counts = Counter(e.register_id for e in self.repo.list(subject_id))
         return [(r, counts[r.id]) for r in self.repo.list_registers(subject_id)]
 
-    def create_register(self, subject_id: str, name: str) -> Register:
+    def create_register(self, subject_id: str, name: str, art: str | None = None) -> Register:
         subject_id, name = _clean(subject_id, "Das Fach"), _clean(name, "Der Name des Registers")
         self._check_unique(subject_id, name)
-        register = Register(subject_id=subject_id, name=name)
+        register = Register(subject_id=subject_id, name=name, art=_check_art(art) if art else guess_art(name))
         self.repo.save_register(register)
         self._emit("register.created", {"subject_id": subject_id, "register_id": register.id, "name": name})
         return register
 
-    def rename_register(self, register_id: str, name: str) -> Register:
+    def rename_register(self, register_id: str, name: str, art: str | None = None) -> Register:
+        """Umbenennen und/oder Art ändern. Werte (Koordinaten, Steckbriefe) bleiben beim Wechsel der Art
+        gespeichert und sind wieder da, wenn die Art zurückgestellt wird."""
         register = self._register(register_id)
         name = _clean(name, "Der Name des Registers")
         self._check_unique(register.subject_id, name, register.id)
         register.name = name
+        if art:
+            register.art = _check_art(art)
         self.repo.save_register(register)
         return register
 
@@ -81,6 +104,8 @@ class RegisterService:
         register = self._register(register_id)
         name = _clean(name, "Der Name")
         _check_coords(lat, lon)
+        if lat is not None and register.art != "orte":
+            raise InvalidInput("Koordinaten gibt es nur im Ortsregister.")
         parts = split_refs(refs)
         if not parts:
             raise InvalidInput("Gib mindestens eine Bibelstelle an.")
@@ -106,6 +131,9 @@ class RegisterService:
         if entry is None:
             raise NotFound("Eintrag nicht gefunden.")
         _check_coords(lat, lon)
+        register = self.repo.get_register(entry.register_id)
+        if lat is not None and (register is None or register.art != "orte"):
+            raise InvalidInput("Koordinaten gibt es nur im Ortsregister.")
         entry.lat, entry.lon = lat, lon
         self.repo.save(entry)
         return entry
@@ -149,12 +177,13 @@ class RegisterService:
                                                 "entry_id": entry.id, "name": entry.name})
         return entry
 
-    def delete_entry(self, entry_id: str) -> None:
+    def delete_entry(self, entry_id: str) -> RegisterEntry:
         entry = self.repo.get(entry_id)
         if entry is None:
             raise NotFound("Eintrag nicht gefunden.")
         self.repo.delete(entry_id)
         self._emit("register.entry_deleted", {"subject_id": entry.subject_id, "entry_id": entry.id})
+        return entry
 
     def by_passage(self, subject_id: str | None = None,
                    register_id: str | None = None) -> list[tuple[BibleRef, list[RegisterEntry]]]:
@@ -181,6 +210,21 @@ class RegisterService:
             self.repo.save(entry)
             moved += 1
         return moved
+
+    def migrate_art(self) -> dict:
+        """Register ohne Art bekommen sie aus dem Namen (gefahrlos mehrfach). Zählt Einträge mit Koordinaten
+        außerhalb von Ortsregistern: die bleiben gespeichert, werden aber nicht mehr angezeigt."""
+        gesetzt = 0
+        for register in self.repo.list_registers():
+            if not register.art:
+                register.art = guess_art(register.name)
+                self.repo.save_register(register)
+                gesetzt += 1
+        arten = {r.id: r.art for r in self.repo.list_registers()}
+        fremd = [e for e in self.repo.list() if e.lat is not None and arten.get(e.register_id) != "orte"]
+        for e in fremd:
+            log.warning("Koordinaten außerhalb eines Ortsregisters (bleiben gespeichert): %s (%s)", e.name, e.id)
+        return {"art_gesetzt": gesetzt, "koordinaten_ausserhalb_orte": len(fremd)}
 
     # Fach-Hooks
     def discard_subject(self, subject_id: str) -> None:

@@ -21,11 +21,25 @@ class Stellenverweis:
 
 
 @dataclass
+class RegisterVerweis:
+    """Zeigt auf einen Eintrag im Register-Dienst eines Fachs (Namen/Orte/Völker …). Anders als ein
+    Stellenverweis braucht das keinen Verweis beim Bibel-Dienst – das Register kennt selbst keine eingehenden
+    Verweise, dieser Dienst merkt sich die drei IDs direkt (subject_id, register_id, eintrag_id) und löst den
+    Anzeigenamen bei Bedarf über den Register-Dienst auf (siehe Oberfläche); ein gelöschter Register-Eintrag
+    lässt den Verweis hier stehen (zeigt dann „nicht mehr gefunden“), er wird nicht automatisch aufgeräumt."""
+    subject_id: str
+    register_id: str
+    eintrag_id: str
+    id: str = field(default_factory=new_id)
+
+
+@dataclass
 class GlossarEintrag:
-    wort: str                 # griechisches Wort
+    wort: str                 # Begriff (griechisches Wort, Fachbegriff, eigenes Stichwort …)
     transliteration: str
     erklaerung: str
     stellen: list[Stellenverweis] = field(default_factory=list)
+    register_verweise: list[RegisterVerweis] = field(default_factory=list)
     id: str = field(default_factory=new_id)
 
     @property

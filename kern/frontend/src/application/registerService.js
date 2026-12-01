@@ -31,11 +31,50 @@ export function kartenKachelUrl(lat, lon, zoom = 14) {
   return `https://tile.openstreetmap.org/${zoom}/${x}/${y}.png`
 }
 
+export const REGISTER_ARTEN = [
+  { wert: 'personen', titel: 'Personen' },
+  { wert: 'orte', titel: 'Orte' },
+  { wert: 'allgemein', titel: 'Allgemein' },
+]
+
+export const FELDTYPEN = [
+  { wert: 'text', titel: 'Text' },
+  { wert: 'langtext', titel: 'Langer Text' },
+  { wert: 'zahl', titel: 'Zahl' },
+  { wert: 'datum', titel: 'Datum' },
+  { wert: 'auswahl', titel: 'Auswahl', mehrfach: true },
+  { wert: 'person', titel: 'Verweis auf Person', mehrfach: true },
+  { wert: 'ort', titel: 'Verweis auf Ort', mehrfach: true },
+  { wert: 'bibelstelle', titel: 'Bibelstelle', mehrfach: true },
+  { wert: 'beziehungen', titel: 'Beziehungen (Art + Person)' },
+  { wert: 'ereignisse', titel: 'Ereignisse (Text + Stellen)' },
+]
+
+// Lexikon speichert Stellen kanonisch („Joh.3.16“), angezeigt und eingegeben werden sie als „Joh 3,16“.
+export function lexikonStelle(stelle) {
+  const teile = stelle.split('.')
+  return teile.length >= 3 ? `${teile[0]} ${teile[1]},${teile[2]}` : stelle
+}
+
 export function createRegisterService(api) {
   return {
     registers: (subjectId) => api.registers(subjectId),
-    create: (subjectId, name) => api.createRegister(subjectId, name.trim()),
-    rename: (id, name) => api.renameRegister(id, name.trim()),
+    create: (subjectId, name, art) => api.createRegister(subjectId, name.trim(), art),
+    rename: (id, name, art) => api.renameRegister(id, name.trim(), art),
+    entriesOfSubject: (subjectId) => api.entriesOfSubject(subjectId),
+    felder: (subjectId, bereich) => api.felder(subjectId, bereich),
+    createFeld: (feld) => api.createFeld(feld),
+    updateFeld: (id, aenderung) => api.updateFeld(id, aenderung),
+    deleteFeld: (id, bestaetigt) => api.deleteFeld(id, bestaetigt),
+    reihenfolge: (subjectId, ids) => api.reihenfolge(subjectId, ids),
+    gruppen: (subjectId, bereich) => api.gruppen(subjectId, bereich),
+    createGruppe: (subjectId, name, bereich) => api.createGruppe(subjectId, name.trim(), bereich),
+    renameGruppe: (id, name) => api.renameGruppe(id, name.trim()),
+    deleteGruppe: (id) => api.deleteGruppe(id),
+    steckbrief: (entryId) => api.steckbrief(entryId),
+    setWerte: (entryId, werte) => api.setWerte(entryId, werte),
+    setGruppen: (entryId, gruppen) => api.setGruppen(entryId, gruppen),
+    lexikonVorschlaege: (ids) => api.lexikonVorschlaege(ids),
     remove: (id) => api.deleteRegister(id),
     entries: (registerId, sort) => api.entries(registerId, sort),
     passages: (registerId) => api.passages(registerId),
