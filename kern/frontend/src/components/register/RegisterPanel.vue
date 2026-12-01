@@ -11,7 +11,11 @@ import { REGISTER_ARTEN, formatKoordinaten, kartenKachelUrl, kartenLink } from '
 // Baustein „Export und Ansicht“ aus app-kern (Kopie, siehe src/app-kern/LIESMICH.md)
 import ListenWerkzeug from '../../app-kern/export/ListenWerkzeug.vue'
 import ListenAnsicht from '../../app-kern/export/ListenAnsicht.vue'
+import ListenKopf from '../../app-kern/export/ListenKopf.vue'
+import TrefferText from '../../app-kern/export/TrefferText.vue'
+import { filtern, useListenFilter } from '../../app-kern/export/listenFilter'
 import { useAnsicht } from '../../app-kern/composables/useAnsicht'
+import BibelstelleDialog from './BibelstelleDialog.vue'
 
 const props = defineProps({ subjectId: String })
 const emit = defineEmits(['changed'])
@@ -27,7 +31,7 @@ const loaded = ref(false)
 const loadError = ref('')
 const createError = ref('')
 const error = ref('')
-const form = ref({ name: '', refs: '', koordinaten: '' })
+const form = ref({ name: '', refs: '' }) // eine Zeile: Name, Stellen (Koordinaten/Steckbrief später am Eintrag)
 const editingLocationId = ref('')
 const editLocationValue = ref('')
 const locationError = ref('')
@@ -112,8 +116,8 @@ async function removeRegister() {
 async function add() {
   error.value = ''
   try {
-    await register.add(selectedId.value, istOrte.value ? form.value : { ...form.value, koordinaten: '' })
-    form.value = { name: '', refs: '', koordinaten: '' }
+    await register.add(selectedId.value, { ...form.value, koordinaten: '' })
+    form.value = { name: '', refs: '' } // leert auch den Filter
     await Promise.all([loadRegisters(selectedId.value), loadEntries(), ladenNamen()]) // auch die Zahlen auf den Reitern
     emit('changed')
     focusName() // gleich der nächste Eintrag
@@ -155,14 +159,35 @@ async function removeEntry(entry) {
   await Promise.all([loadRegisters(selectedId.value), loadEntries(), ladenNamen()])
   emit('changed')
 }
-const bibelFehler = ref('')
-async function inBibelOeffnen(text) {
-  bibelFehler.value = ''
-  try {
-    const { seite } = await bibel.stelle(text)
-    window.open(bibel.dateiUrl(seite), '_blank')
-  } catch (e) { bibelFehler.value = `${text}: ${e.message}` }
+// Bibelstelle antippen: Text der Stelle im Register lesen (Textbibel), nicht mehr das PDF laden.
+// Das PDF gibt es nur noch über den kleinen Link „PDF-Seite öffnen“ im Leser.
+const bibelStelle = ref('')
+function inBibelOeffnen(text) { bibelStelle.value = text }
+
+// Das Namensfeld filtert die Liste darunter (ganzer Text, Umlaute/Groß-Klein egal, ein Tippfehler erlaubt):
+// so sieht man vor dem Eintragen, ob es den Namen schon gibt. Leeres Feld = ganze Liste.
+const suche = computed(() => form.value.name)
+const { sichtbar: sichtbareEintraege, aktiv: filterAktiv, exakt: filterExakt } = useListenFilter(entries, suche)
+const sichtbareStellen = computed(() => filtern(passages.value, suche.value, { text: (p) => [p.text, ...p.entries.map((e) => e.name)] }))
+const sichtbarAnzahl = computed(() => (view.value === 'stellen' ? sichtbareStellen.value.length : sichtbareEintraege.value.length))
+const gibtEsSchon = computed(() => nameExistiertSchon.value || filterExakt.value)
+
+// Fester Kopf (Formular + Werkzeugleiste) unter der Kopfleiste der App (h-14 = 56 px); Gruppen-Überschriften
+// und Sprünge landen darunter.
+const KOPFLEISTE = 56
+const kopfHoehe = ref(0)
+const stickyOben = computed(() => `${KOPFLEISTE + kopfHoehe.value}px`)
+const stellenInput = ref(null)
+// Gruppen: alphabetisch je Anfangsbuchstabe, „nach Bibelstelle“ je Buch und Kapitel. Beim Filtern keine Gruppen
+// (dann stehen die besten Treffer oben).
+const eintragGruppe = computed(() => (view.value === 'name' && !filterAktiv.value ? (e) => buchstabeVon(e.name) : null))
+const stellenGruppe = computed(() => (filterAktiv.value ? null : (p) => p.text.replace(/,.*$/, '').trim()))
+function stellenTitel(schluessel, p) {
+  const kapitel = schluessel.match(/\s(\d+)$/)?.[1]
+  return kapitel && p.book_name ? `${p.book_name} ${kapitel}` : schluessel
 }
+const gruppeRefs = new Map()
+const merkeGruppe = (el, k) => (el ? gruppeRefs.set(k, el) : gruppeRefs.delete(k))
 
 // Liste oder Kacheln (je Gerät gemerkt) und Export dessen, was gerade angezeigt wird (Sortierung wie am Bildschirm).
 const ansicht = useAnsicht('bibelschule.register')
@@ -171,7 +196,7 @@ const exportDaten = computed(() => {
   const basis = { app: 'Bibelschule', titel: `Register ${current.value?.name || ''}`, untertitel: SORTIERUNG[view.value],
     liste: ['Register', current.value?.name || '', view.value === 'name' ? '' : SORTIERUNG[view.value]] }
   if (view.value === 'stellen') {
-    return { ...basis, merkSchluessel: 'bibelschule.register.stellen', einheit: ['Stelle', 'Stellen'], zeilen: passages.value, spalten: [
+    return { ...basis, merkSchluessel: 'bibelschule.register.stellen', einheit: ['Stelle', 'Stellen'], zeilen: sichtbareStellen.value, spalten: [
       { key: 'stelle', titel: 'Bibelstelle', wert: (p) => p.text },
       { key: 'namen', titel: 'Namen', wert: (p) => p.entries.map((e) => e.name) },
     ] }
@@ -184,7 +209,7 @@ const exportDaten = computed(() => {
     spalten.push({ key: 'koordinaten', titel: 'Koordinaten', option: 'Koordinaten', optional: true, standard: false,
       wert: (e) => (e.lat != null ? `${e.lat}, ${e.lon}` : '') })
   }
-  return { ...basis, merkSchluessel: 'bibelschule.register', zeilen: entries.value, spalten }
+  return { ...basis, merkSchluessel: 'bibelschule.register', zeilen: sichtbareEintraege.value, spalten }
 })
 
 // Steckbrief (nur Personen) und Übernahme ins Lexikon (Personen und Orte, einzeln oder als Auswahl)
@@ -198,7 +223,7 @@ function auswahlUmschalten(e) {
   ausgewaehlt.value = s
 }
 function alleAuswaehlen() {
-  ausgewaehlt.value = ausgewaehlt.value.size === entries.value.length ? new Set() : new Set(entries.value.map((e) => e.id))
+  ausgewaehlt.value = ausgewaehlt.value.size === sichtbareEintraege.value.length ? new Set() : new Set(sichtbareEintraege.value.map((e) => e.id))
 }
 function auswahlBeenden() { auswaehlen.value = false; ausgewaehlt.value = new Set() }
 function insLexikon(liste) { lexikonEintraege.value = liste }
@@ -206,8 +231,8 @@ function lexikonFertig() { auswahlBeenden() }
 
 // Buchstaben-Sprung (nur in der alphabetischen Ansicht): A–Z-Leiste am Rand und am Desktop Tippen
 // eines Buchstabens, solange kein Eingabefeld den Fokus hat. Schnell getippte Buchstaben gelten als Präfix („Ch“).
-const sprungAktiv = computed(() => view.value === 'name' && entries.value.length > 0 && !loadError.value)
-const vorhandeneBuchstaben = computed(() => new Set(entries.value.map((e) => buchstabeVon(e.name))))
+const sprungAktiv = computed(() => view.value === 'name' && sichtbareEintraege.value.length > 0 && !loadError.value)
+const vorhandeneBuchstaben = computed(() => new Set(sichtbareEintraege.value.map((e) => buchstabeVon(e.name))))
 const eintragRefs = new Map()
 const markiertId = ref('')
 const praefix = ref('')
@@ -215,7 +240,7 @@ let praefixTimer = 0
 let markTimer = 0
 
 function zuEintrag(index, sanft = true) {
-  const e = entries.value[index]
+  const e = sichtbareEintraege.value[index]
   const el = e && eintragRefs.get(e.id)
   if (!el) return
   el.scrollIntoView({ block: 'start', behavior: sanft ? 'smooth' : 'auto' })
@@ -223,7 +248,14 @@ function zuEintrag(index, sanft = true) {
   clearTimeout(markTimer)
   markTimer = setTimeout(() => { markiertId.value = '' }, 1200)
 }
-function zuBuchstabe(b, sanft) { zuEintrag(indexFuerBuchstabe(entries.value.map((e) => e.name), b), sanft) }
+// Mit Gruppen springt die Leiste auf die Buchstaben-Überschrift, beim Filtern auf den ersten passenden Eintrag.
+function zuBuchstabe(b, sanft) {
+  const namen = sichtbareEintraege.value.map((e) => e.name)
+  const i = indexFuerBuchstabe(namen, b)
+  const ueberschrift = i >= 0 && eintragGruppe.value && gruppeRefs.get(buchstabeVon(namen[i]))
+  if (ueberschrift) ueberschrift.scrollIntoView({ block: 'start', behavior: sanft ? 'smooth' : 'auto' })
+  else zuEintrag(i, sanft)
+}
 
 function istEingabe(el) {
   return el && (el.isContentEditable || ['INPUT', 'TEXTAREA', 'SELECT'].includes(el.tagName))
@@ -231,13 +263,13 @@ function istEingabe(el) {
 function taste(ev) {
   if (!sprungAktiv.value || ev.ctrlKey || ev.metaKey || ev.altKey || ev.isComposing) return
   if (istEingabe(ev.target) || istEingabe(document.activeElement) || editingId.value || editingLocationId.value) return
-  if (steckbriefEintrag.value || lexikonEintraege.value) return
+  if (steckbriefEintrag.value || lexikonEintraege.value || bibelStelle.value) return
   if (ev.key.length !== 1 || !/\p{L}/u.test(ev.key)) return
   ev.preventDefault()
   praefix.value += ev.key
   clearTimeout(praefixTimer)
   praefixTimer = setTimeout(() => { praefix.value = '' }, 900)
-  zuEintrag(indexFuerPraefix(entries.value.map((e) => e.name), praefix.value))
+  zuEintrag(indexFuerPraefix(sichtbareEintraege.value.map((e) => e.name), praefix.value))
 }
 onMounted(() => window.addEventListener('keydown', taste))
 onBeforeUnmount(() => { window.removeEventListener('keydown', taste); clearTimeout(praefixTimer); clearTimeout(markTimer) })
@@ -280,52 +312,59 @@ onMounted(() => loadRegisters())
         </form>
       </div>
 
-      <form class="panel mt-3 grid gap-3 p-4 sm:grid-cols-[1fr_2fr_auto] sm:items-start" @submit.prevent="add">
-        <div>
-          <input ref="nameInput" v-model="form.name" class="input" placeholder="Name oder Begriff" aria-label="Name oder Begriff" />
-          <p v-if="nameExistiertSchon" class="mt-1 text-xs text-amber-700 dark:text-amber-300">Gibt es schon – Stellen werden ergänzt.</p>
-        </div>
-        <input v-model="form.refs" class="input" placeholder="Bibelstellen, z. B. 1Mo 12,1-3; Hebr 11,8" aria-label="Bibelstellen" />
-        <button class="btn btn-primary">Eintragen</button>
-        <input v-if="istOrte" v-model="form.koordinaten" class="input sm:col-span-2" placeholder="Koordinaten (optional), z. B. 52.52, 13.405"
-          aria-label="Koordinaten" />
-        <p class="text-xs text-slate-500 dark:text-slate-400 sm:col-span-3">
-          Mehrere Stellen mit Semikolon trennen, kurz oder ausgeschrieben (Apg 8,26-40 oder Apostelgeschichte 8,26-40).
-          Gibt es den Namen in diesem Register schon, kommen die Stellen dazu.
-          <template v-if="istOrte">Koordinaten (Breite, Länge) von Hand eintragen, es gibt keine automatische Ortssuche. Die Ortsbeschreibung öffnest du über das Notiz-Symbol.</template>
-          <template v-else-if="istPersonen">Den Steckbrief einer Person öffnest du über das Personen-Symbol.</template>
-        </p>
-        <p v-if="error" class="text-sm text-rose-600 dark:text-rose-400 sm:col-span-3">{{ error }}</p>
-      </form>
+      <!-- Fester Kopf: eine Zeile zum Eintragen (Name filtert die Liste) und die Werkzeugleiste. Am Handy klappt er
+           beim Scrollen auf Name + „+“ zusammen; „+“ zeigt das Feld für die Bibelstellen. -->
+      <ListenKopf v-slot="{ kompakt, aufklappen }" v-model:hoehe="kopfHoehe" :oben="KOPFLEISTE" class="-mx-4 mb-3 mt-3 px-4 py-2">
+        <form class="flex flex-wrap items-center gap-2" @submit.prevent="add">
+          <div class="relative min-w-0 flex-[1_1_10rem]">
+            <input ref="nameInput" v-model="form.name" class="input" :class="gibtEsSchon ? '!pr-[6.5rem]' : ''" placeholder="Name oder Begriff"
+              aria-label="Name oder Begriff (filtert die Liste)" autocomplete="off" enterkeyhint="done" @keydown.esc="form.name = ''" />
+            <span v-if="gibtEsSchon" class="pointer-events-none absolute right-2 top-1/2 -translate-y-1/2 rounded-md bg-amber-100 px-1.5 py-0.5 text-[11px] text-amber-800 dark:bg-amber-500/20 dark:text-amber-200"
+              title="Eintragen ergänzt nur die Stellen">gibt es schon</span>
+          </div>
+          <input v-if="!kompakt || form.refs" ref="stellenInput" v-model="form.refs" class="input min-w-0 flex-[2_1_14rem]"
+            placeholder="Bibelstellen, z. B. 1Mo 12,1-3; Hebr 11,8" aria-label="Bibelstellen (mehrere mit Semikolon)" autocomplete="off" />
+          <button v-else type="button" class="btn btn-outline !px-3.5 text-lg leading-none" title="Bibelstellen eingeben"
+            aria-label="Feld für Bibelstellen zeigen" @click="aufklappen(); nextTick(() => stellenInput?.focus())">+</button>
+          <button class="btn btn-primary">Eintragen</button>
+        </form>
+        <p v-if="error" class="mt-1 text-sm text-rose-600 dark:text-rose-400">{{ error }}</p>
 
-      <ListenWerkzeug v-model:ansicht="ansicht" :exportieren="empty ? null : exportDaten" class="mb-4 mt-8">
-        <span class="mr-auto text-sm text-slate-500 dark:text-slate-400">{{ current.entry_count }} {{ current.entry_count === 1 ? 'Eintrag' : 'Einträge' }}</span>
-        <button v-if="lexikonFaehig && view !== 'stellen' && !empty" type="button" class="btn !py-2"
-          :class="auswaehlen ? 'btn-primary' : 'btn-outline'" :aria-pressed="auswaehlen" @click="auswaehlen ? auswahlBeenden() : (auswaehlen = true)">
-          <AppIcon name="glossar" class="h-4 w-4" /> Ins Lexikon
-        </button>
-        <select v-model="view" class="input !w-auto" aria-label="Sortierung">
-          <option value="name">Alphabetisch</option>
-          <option value="bibel">Nach Bibelreihenfolge</option>
-          <option value="stellen">Nach Bibelstelle</option>
-        </select>
-      </ListenWerkzeug>
-      <p v-if="bibelFehler" class="mb-4 text-sm text-rose-600 dark:text-rose-400">{{ bibelFehler }}</p>
-      <div v-if="auswaehlen" class="sticky top-16 z-10 mb-3 flex flex-wrap items-center gap-2 rounded-xl border border-highlight bg-theme px-3 py-2 shadow-sm">
-        <span class="mr-auto text-sm">{{ ausgewaehlt.size ? `${ausgewaehlt.size} ausgewählt` : 'Einträge antippen, die ins Lexikon sollen' }}</span>
-        <button type="button" class="btn btn-ghost !px-2.5 !py-1.5" @click="alleAuswaehlen">{{ ausgewaehlt.size === entries.length ? 'Keine' : 'Alle' }}</button>
-        <button type="button" class="btn btn-primary !px-3 !py-1.5" :disabled="!ausgewaehlt.size"
-          @click="insLexikon(entries.filter((e) => ausgewaehlt.has(e.id)))">Übernehmen …</button>
-      </div>
+        <ListenWerkzeug v-model:ansicht="ansicht" :exportieren="empty ? null : exportDaten" :kompakt="kompakt" class="mt-2">
+          <span v-if="!kompakt" class="mr-auto text-sm text-slate-500 dark:text-slate-400">
+            <template v-if="filterAktiv">{{ sichtbarAnzahl }} von </template>{{ current.entry_count }} {{ current.entry_count === 1 ? 'Eintrag' : 'Einträge' }}
+          </span>
+          <button v-if="lexikonFaehig && view !== 'stellen' && !empty" type="button" class="btn !py-2"
+            :class="[auswaehlen ? 'btn-primary' : 'btn-outline', kompakt ? '!px-3' : '']" :aria-pressed="auswaehlen"
+            title="Ins Lexikon" @click="auswaehlen ? auswahlBeenden() : (auswaehlen = true)">
+            <AppIcon name="glossar" class="h-4 w-4" /> <span :class="kompakt ? 'sr-only' : ''">Ins Lexikon</span>
+          </button>
+          <select v-model="view" class="input !w-auto" :class="kompakt ? 'min-w-0 flex-1 !py-2 !pl-2.5 text-sm' : ''" aria-label="Sortierung">
+            <option value="name">Alphabetisch</option>
+            <option value="bibel">Nach Bibelreihenfolge</option>
+            <option value="stellen">Nach Bibelstelle</option>
+          </select>
+        </ListenWerkzeug>
+        <div v-if="auswaehlen" class="mt-2 flex flex-wrap items-center gap-2 rounded-xl border border-highlight bg-theme px-3 py-2 shadow-sm">
+          <span class="mr-auto text-sm">{{ ausgewaehlt.size ? `${ausgewaehlt.size} ausgewählt` : 'Einträge antippen, die ins Lexikon sollen' }}</span>
+          <button type="button" class="btn btn-ghost !px-2.5 !py-1.5" @click="alleAuswaehlen">{{ ausgewaehlt.size === entries.length ? 'Keine' : 'Alle' }}</button>
+          <button type="button" class="btn btn-primary !px-3 !py-1.5" :disabled="!ausgewaehlt.size"
+            @click="insLexikon(entries.filter((e) => ausgewaehlt.has(e.id)))">Übernehmen …</button>
+        </div>
+      </ListenKopf>
 
       <p v-if="loadError" class="text-sm text-rose-600 dark:text-rose-400">{{ loadError }}</p>
       <EmptyState v-else-if="empty" title="Noch keine Einträge in diesem Register"
         text="Trage oben einen Namen mit seinen Bibelstellen ein." />
+      <p v-else-if="filterAktiv && !sichtbarAnzahl" class="px-1 py-4 text-sm text-slate-500 dark:text-slate-400">
+        Kein Eintrag passt zu „{{ form.name.trim() }}“. „Eintragen“ legt ihn neu an.
+      </p>
 
-      <ListenAnsicht v-else-if="view !== 'stellen'" :eintraege="entries" :ansicht="ansicht"
+      <ListenAnsicht v-else-if="view !== 'stellen'" :eintraege="sichtbareEintraege" :ansicht="ansicht"
+        :gruppe="eintragGruppe" :gruppe-ref="merkeGruppe" :sticky-oben="stickyOben"
         :liste-klasse="`grid gap-2 md:grid-cols-2${sprungAktiv ? ' pr-1' : ''}`"
         :eintrag-ref="(el, e) => (el ? eintragRefs.set(e.id, el) : eintragRefs.delete(e.id))"
-        :eintrag-klasse="(e) => ['panel relative scroll-mt-20 !gap-1.5 !px-3 !py-2 transition-shadow', markiertId === e.id ? 'ring-2 ring-primary' : '', ansicht === 'kacheln' ? 'h-full' : '']">
+        :eintrag-klasse="(e) => ['panel relative !gap-1.5 !px-3 !py-2 transition-shadow', markiertId === e.id ? 'ring-2 ring-primary' : '', ansicht === 'kacheln' ? 'h-full' : '']">
         <template #eintrag="{ eintrag: e }">
           <template v-if="editingId !== e.id">
             <!-- Kompakt: Symbole statt Knopf-Text, Tippfläche trotzdem 40×40 px. Liste: Symbole rechts neben dem Namen
@@ -333,9 +372,9 @@ onMounted(() => loadRegisters())
             <label v-if="auswaehlen" class="-mx-1 -my-1 flex min-w-0 cursor-pointer items-start gap-2 rounded-lg px-1 py-1" :class="ansicht === 'liste' ? 'pr-[76px]' : ''">
               <input type="checkbox" class="mt-0.5 h-5 w-5 shrink-0 accent-teal-600" :checked="ausgewaehlt.has(e.id)"
                 :aria-label="`${e.name} auswählen`" @change="auswahlUmschalten(e)" />
-              <span class="min-w-0 break-words font-semibold">{{ e.name }}</span>
+              <TrefferText class="min-w-0 break-words font-semibold" :text="e.name" :suche="suche" />
             </label>
-            <span v-else class="min-w-0 break-words font-semibold" :class="ansicht === 'liste' ? (lexikonFaehig ? 'pr-[124px]' : 'pr-[76px]') : ''">{{ e.name }}</span>
+            <TrefferText v-else class="min-w-0 break-words font-semibold" :class="ansicht === 'liste' ? (lexikonFaehig ? 'pr-[124px]' : 'pr-[76px]') : ''" :text="e.name" :suche="suche" />
             <div v-if="e.refs.length" class="flex flex-wrap gap-1.5">
               <button v-for="r in e.refs" :key="r.text" type="button" :title="`${r.book_name} – in der Bibel öffnen`"
                 class="rounded-lg bg-teal-50 px-2 py-0.5 text-sm tabular-nums text-teal-800 transition hover:bg-teal-100 dark:bg-teal-500/10 dark:text-teal-300 dark:hover:bg-teal-500/20"
@@ -401,21 +440,18 @@ onMounted(() => loadRegisters())
         </template>
       </ListenAnsicht>
 
-      <ul v-else-if="ansicht === 'liste'" class="panel divide-y divide-slate-200 dark:divide-slate-800">
-        <li v-for="p in passages" :key="p.text" class="flex flex-wrap items-baseline gap-x-4 gap-y-1 px-4 py-3">
-          <button type="button" class="w-32 shrink-0 text-left font-medium tabular-nums text-primary hover:underline"
-            :title="`${p.book_name} – in der Bibel öffnen`" @click="inBibelOeffnen(p.text)">{{ p.text }}</button>
-          <span class="flex flex-wrap gap-x-3 gap-y-1 text-sm">
-            <span v-for="e in p.entries" :key="e.id">{{ e.name }}</span>
-          </span>
-        </li>
-      </ul>
-      <ListenAnsicht v-else :eintraege="passages" ansicht="kacheln" schluessel="text" eintrag-klasse="panel h-full !gap-1 !px-3 !py-2">
+      <!-- Nach Bibelstelle: gruppiert nach Buch und Kapitel (Überschrift bleibt beim Scrollen oben). Liste = kompakte
+           Zeilen, Kacheln = Kästen. Die Stelle öffnet die Textbibel. -->
+      <ListenAnsicht v-else :eintraege="sichtbareStellen" :ansicht="ansicht" schluessel="text" :gruppe="stellenGruppe"
+        :gruppen-titel="stellenTitel" :sticky-oben="stickyOben" liste-klasse="panel !gap-0 divide-y divide-slate-200 !p-0 dark:divide-slate-800"
+        :eintrag-klasse="ansicht === 'kacheln' ? 'panel h-full !gap-1 !px-3 !py-2' : 'flex items-baseline gap-3 px-3 py-1.5'">
         <template #eintrag="{ eintrag: p }">
-          <button type="button" class="self-start text-left font-medium tabular-nums text-primary hover:underline"
-            :title="`${p.book_name} – in der Bibel öffnen`" @click="inBibelOeffnen(p.text)">{{ p.text }}</button>
-          <span class="flex flex-wrap gap-x-3 gap-y-0.5 text-sm">
-            <span v-for="e in p.entries" :key="e.id">{{ e.name }}</span>
+          <button type="button" class="shrink-0 text-left font-medium tabular-nums text-primary hover:underline"
+            :class="ansicht === 'liste' ? 'w-28' : 'self-start'" :title="`${p.book_name} – lesen`" @click="inBibelOeffnen(p.text)">
+            <TrefferText :text="p.text" :suche="suche" />
+          </button>
+          <span class="flex min-w-0 flex-wrap gap-x-3 gap-y-0.5 text-sm">
+            <TrefferText v-for="e in p.entries" :key="e.id" :text="e.name" :suche="suche" />
           </span>
         </template>
       </ListenAnsicht>
@@ -423,6 +459,7 @@ onMounted(() => loadRegisters())
         @close="steckbriefEintrag = null" @changed="loadEntries" />
       <LexikonUebernahme v-if="lexikonEintraege" :eintraege="lexikonEintraege" :subject-id="subjectId"
         @close="lexikonEintraege = null" @done="lexikonFertig" />
+      <BibelstelleDialog v-if="bibelStelle" :text="bibelStelle" @schliessen="bibelStelle = ''" />
       <AlphabetLeiste v-if="sprungAktiv" :vorhanden="vorhandeneBuchstaben" :hinweis="praefix ? praefix[0].toUpperCase() + praefix.slice(1) : ''" @springen="zuBuchstabe" />
     </template>
   </template>

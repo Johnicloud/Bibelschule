@@ -20,6 +20,7 @@ const props = defineProps({
   // Optional: CSV vom Server holen (große Listen), bekommt die Keys der aktiven Spalten, liefert einen Blob.
   serverCsv: { type: Function, default: null },
   einheit: { type: Array, default: () => ['Eintrag', 'Einträge'] },
+  nurSymbol: { type: Boolean, default: false },      // Knopf ohne Text (enge Leisten, z. B. ListenKopf kompakt)
 })
 
 const offen = ref(false)
@@ -108,10 +109,10 @@ onBeforeUnmount(schliessen)
 </script>
 
 <template>
-  <button ref="knopf" type="button" class="btn btn-outline !py-2" :aria-expanded="offen" aria-haspopup="dialog"
-    :disabled="!zeilen.length" @click="offen ? schliessen() : oeffnen()">
+  <button ref="knopf" type="button" class="btn btn-outline !py-2" :class="nurSymbol ? '!px-3' : ''" :aria-expanded="offen"
+    aria-haspopup="dialog" :title="nurSymbol ? 'Exportieren' : undefined" :disabled="!zeilen.length" @click="offen ? schliessen() : oeffnen()">
     <ListenSymbol name="export" />
-    <span>Exportieren</span>
+    <span :class="nurSymbol ? 'sr-only' : ''">Exportieren</span>
   </button>
 
   <Teleport to="body">

@@ -13,6 +13,7 @@ defineProps({
   // null = kein Export-Knopf.
   exportieren: { type: Object, default: null },
   umschalter: { type: Boolean, default: true }, // false = kein Liste/Kacheln-Umschalter
+  kompakt: { type: Boolean, default: false },   // eine Zeile: Export nur als Symbol (z. B. ListenKopf kompakt)
 })
 const ansicht = defineModel('ansicht', { type: String, default: 'liste' })
 const WAHL = [
@@ -22,9 +23,9 @@ const WAHL = [
 </script>
 
 <template>
-  <div class="flex flex-wrap items-center gap-2">
-    <div class="flex flex-auto flex-wrap items-center gap-2"><slot /></div>
-    <div class="ml-auto flex flex-wrap items-center gap-2">
+  <div class="flex items-center gap-2" :class="kompakt ? 'flex-nowrap' : 'flex-wrap'">
+    <div class="flex items-center gap-2" :class="kompakt ? 'min-w-0 flex-1' : 'flex-auto flex-wrap'"><slot /></div>
+    <div class="ml-auto flex items-center gap-2" :class="kompakt ? 'shrink-0' : 'flex-wrap'">
       <div v-if="umschalter" role="radiogroup" aria-label="Ansicht"
         class="inline-flex rounded-xl border border-highlight bg-theme p-0.5">
         <button v-for="w in WAHL" :key="w.id" type="button" role="radio" :aria-checked="ansicht === w.id"
@@ -35,7 +36,7 @@ const WAHL = [
           <ListenSymbol :name="w.id" />
         </button>
       </div>
-      <ExportMenue v-if="exportieren" v-bind="exportieren" />
+      <ExportMenue v-if="exportieren" v-bind="exportieren" :nur-symbol="kompakt" />
     </div>
   </div>
 </template>
