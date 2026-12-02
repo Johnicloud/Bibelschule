@@ -2,7 +2,8 @@
 import { computed, inject, onMounted, ref } from 'vue'
 import AppIcon from '../components/ui/AppIcon.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
-import BibelstelleDialog from '../components/bibel/BibelstelleDialog.vue'
+import StellenSuche from '../components/glossar/StellenSuche.vue'
+import { useBibeltext } from '../composables/useBibeltext'
 
 const glossar = inject('glossar')
 
@@ -42,9 +43,11 @@ async function add() {
   try {
     await glossar.add({ wort: form.value.wort, transliteration: form.value.transliteration,
       erklaerung: form.value.erklaerung, stellen: stellenListe(form.value.stellenText) })
+    const wort = form.value.wort.trim()
     anlegen.value = false
     form.value = blank()
     await load()
+    suchBeiId.value = liste.value.filter((x) => x.wort === wort).pop()?.id || null
   } catch (e) { error.value = e.message }
 }
 
@@ -80,9 +83,25 @@ function stelleAnzeige(stelle) {
   return teile.length >= 3 ? `${teile[0]} ${teile[1]},${teile[2]}` : stelle
 }
 
-// Tippen auf eine Bibelstelle öffnet die Textbibel im Dialog (wie im Register), nicht mehr das PDF.
-const bibelStelle = ref('')
-function inBibelOeffnen(stelle) { bibelStelle.value = stelleAnzeige(stelle) }
+// Tippen auf eine Bibelstelle öffnet den gemeinsamen Bibel-Leser (Schnittstelle useBibeltext), nicht das PDF.
+const { oeffneBibelstelle } = useBibeltext()
+function inBibelOeffnen(stelle) { oeffneBibelstelle(stelleAnzeige(stelle)) }
+
+// „Stellen suchen“: je Eintrag aufklappbar, auch gleich nach dem Anlegen. Übernommene Treffer kommen als
+// Bibelstellen in den Eintrag (gleicher Weg wie Bearbeiten -> Speichern).
+const suchBeiId = ref(null)
+const uebernimmt = ref(false)
+const uebernahmeFehler = ref('')
+async function stellenUebernehmen(e, neu) {
+  uebernahmeFehler.value = ''
+  uebernimmt.value = true
+  try {
+    await glossar.update(e.id, { wort: e.wort, transliteration: e.transliteration || '', erklaerung: e.erklaerung || '',
+      stellen: [...(e.stellen || []).map(stelleAnzeige), ...neu] })
+    await load()
+  } catch (err) { uebernahmeFehler.value = err.message }
+  finally { uebernimmt.value = false }
+}
 
 onMounted(load)
 </script>
@@ -115,7 +134,7 @@ onMounted(load)
 
   <p v-if="loadError" class="mt-6 text-sm text-rose-600 dark:text-rose-400">{{ loadError }}</p>
 
-  <ul v-if="!loadError && gefiltert.length" class="mt-6 grid items-start gap-3 sm:grid-cols-2">
+  <ul v-if="!loadError && gefiltert.length" class="mt-6 grid grid-cols-1 items-start gap-3 sm:grid-cols-2">
     <li v-for="e in gefiltert" :key="e.id" class="panel min-w-0 p-4">
       <div v-if="bearbeitetId !== e.id">
         <div class="flex items-start justify-between gap-2">
@@ -136,6 +155,11 @@ onMounted(load)
             class="rounded-full bg-backdrop px-2.5 py-1 text-xs font-medium text-theme-inv opacity-80 transition hover:opacity-100"
             @click="inBibelOeffnen(s)">{{ stelleAnzeige(s) }}</button>
         </div>
+        <button v-if="suchBeiId !== e.id" type="button" class="mt-2 text-xs text-primary hover:underline"
+          @click="suchBeiId = e.id">Stellen suchen</button>
+        <StellenSuche v-if="suchBeiId === e.id" :eintrag="e" :speichert="uebernimmt"
+          @uebernehmen="(neu) => stellenUebernehmen(e, neu)" @schliessen="suchBeiId = null" />
+        <p v-if="suchBeiId === e.id && uebernahmeFehler" class="mt-1 text-xs text-rose-600 dark:text-rose-400">{{ uebernahmeFehler }}</p>
       </div>
 
       <form v-else class="grid gap-2" @submit.prevent="saveEdit">
@@ -165,5 +189,4 @@ onMounted(load)
   <p v-else-if="!loadError && !gefiltert.length && liste.length" class="mt-6 text-sm text-slate-500 dark:text-slate-400">
     Kein Eintrag passt zur Suche.
   </p>
-  <BibelstelleDialog v-if="bibelStelle" :text="bibelStelle" @schliessen="bibelStelle = ''" />
 </template>
