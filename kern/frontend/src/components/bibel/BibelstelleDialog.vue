@@ -2,11 +2,13 @@
 // Bibelstelle (Register, Lexikon) direkt als Text lesen (Textbibel des Bibel-Dienstes, wie im Reiter „Bibel“):
 // Kapitel mit hervorgehobenen Versen, ‹ › für Nachbarkapitel. Kein PDF-Laden; die PDF-Seite gibt es nur noch
 // über den kleinen Zusatzlink unten. Am Handy als Blatt von unten, am Desktop als Fenster in der Mitte.
-import { computed, inject, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+// Der gemeinsame Leser der App: geöffnet über useBibeltext().oeffneBibelstelle() (BibeltextHost in App.vue).
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { useBibeltext } from '../../composables/useBibeltext'
 
 const props = defineProps({ text: { type: String, required: true } })
 const emit = defineEmits(['schliessen'])
-const dienst = inject('bibel')
+const bibeltext = useBibeltext()
 
 const kapitel = ref(null)
 const laedt = ref(true)
@@ -15,17 +17,13 @@ const pdfFehler = ref('')
 const inhalt = ref(null)
 const verseEl = new Map()
 
-// „1Mo 12,1-3“ -> Verse 1 bis 3 hervorheben (der Dienst liefert nur den ersten als `markiert`)
-const bereich = computed(() => {
-  const m = props.text.match(/(\d+)\s*,\s*(\d+)(?:\s*[-–]\s*(\d+))?\s*$/)
-  return m ? { kapitel: +m[1], von: +m[2], bis: +(m[3] || m[2]) } : null
-})
-const ursprung = ref(null) // { buch, kapitel } der nachgeschlagenen Stelle
+// „1Mo 12,1-3“ -> Verse 1 bis 3 hervorheben (der Dienst liefert `bereich`, sonst nur `markiert`)
+const ursprung = ref(null) // { buch, kapitel, bereich } der nachgeschlagenen Stelle
 function hervorgehoben(v) {
   const k = kapitel.value
-  if (!k || !ursprung.value || k.buch !== ursprung.value.buch || k.kapitel !== ursprung.value.kapitel) return false
-  if (bereich.value && bereich.value.kapitel === k.kapitel) return v >= bereich.value.von && v <= bereich.value.bis
-  return v === k.markiert
+  const u = ursprung.value
+  if (!k || !u || k.buch !== u.buch || k.kapitel !== u.kapitel || !u.bereich) return false
+  return v >= u.bereich.von && v <= u.bereich.bis
 }
 
 async function zumVers() {
@@ -41,8 +39,10 @@ async function laden() {
   laedt.value = true
   fehler.value = ''
   try {
-    kapitel.value = await dienst.nachschlagen(props.text)
-    ursprung.value = { buch: kapitel.value.buch, kapitel: kapitel.value.kapitel }
+    kapitel.value = await bibeltext.nachschlagen(props.text)
+    const k = kapitel.value
+    ursprung.value = { buch: k.buch, kapitel: k.kapitel,
+      bereich: k.bereich || (k.markiert ? { von: k.markiert, bis: k.markiert } : null) }
     await zumVers()
   } catch (e) { fehler.value = e.message }
   finally { laedt.value = false }
@@ -53,7 +53,7 @@ async function blaettern(schritt) {
   if (ziel < 1 || ziel > k.kapitel_gesamt) return
   laedt.value = true
   try {
-    const neu = await dienst.kapitel(k.buch, ziel)
+    const neu = await bibeltext.kapitel(k.buch, ziel)
     neu.markiert = null
     kapitel.value = neu
     await zumVers()
@@ -64,9 +64,9 @@ async function pdfOeffnen() {
   pdfFehler.value = ''
   const fenster = window.open('', '_blank') // sofort öffnen, sonst blockt Safari das Fenster nach dem await
   try {
-    const { seite } = await dienst.stelle(props.text)
-    if (fenster) fenster.location = dienst.dateiUrl(seite)
-    else window.open(dienst.dateiUrl(seite), '_blank')
+    const url = await bibeltext.pdfSeiteUrl(props.text)
+    if (fenster) fenster.location = url
+    else window.open(url, '_blank')
   } catch (e) { fenster?.close(); pdfFehler.value = e.message }
 }
 
@@ -103,10 +103,20 @@ onBeforeUnmount(() => { window.removeEventListener('keydown', taste); document.b
           <p v-else-if="laedt && !kapitel" class="text-sm opacity-60">Lädt …</p>
           <p v-else-if="kapitel && !kapitel.verse.length" class="text-sm opacity-60">Für dieses Kapitel ist noch kein Text da.</p>
           <p v-else-if="kapitel" :class="laedt ? 'opacity-50' : ''">
-            <span v-for="v in kapitel.verse" :key="v.id" :ref="(el) => (el ? verseEl.set(v.vers, el) : verseEl.delete(v.vers))"
-              class="scroll-my-8" :class="hervorgehoben(v.vers) ? 'rounded bg-teal-100 px-1 py-0.5 ring-1 ring-teal-300 dark:bg-teal-500/20 dark:ring-teal-500/40' : ''">
-              <sup class="mr-0.5 font-semibold text-primary">{{ v.vers }}</sup>{{ v.text }}{{ ' ' }}
-            </span>
+            <template v-for="v in kapitel.verse" :key="v.id">
+              <span v-if="v.ueberschrift || v.parallelstellen?.length" class="mb-1 mt-3 block first:mt-0">
+                <span v-if="v.ueberschrift" class="block font-semibold italic">{{ v.ueberschrift }}</span>
+                <span v-if="v.parallelstellen?.length" class="block text-xs opacity-70">
+                  <template v-for="(p, i) in v.parallelstellen" :key="p">
+                    <button type="button" class="underline decoration-dotted hover:text-primary" @click="bibeltext.oeffneBibelstelle(p)">{{ p }}</button><span v-if="i < v.parallelstellen.length - 1">; </span>
+                  </template>
+                </span>
+              </span>
+              <span :ref="(el) => (el ? verseEl.set(v.vers, el) : verseEl.delete(v.vers))"
+                class="scroll-my-8" :class="hervorgehoben(v.vers) ? 'rounded bg-teal-100 px-1 py-0.5 ring-1 ring-teal-300 dark:bg-teal-500/20 dark:ring-teal-500/40' : ''">
+                <sup class="mr-0.5 font-semibold text-primary">{{ v.vers }}</sup>{{ v.text }}{{ ' ' }}
+              </span>
+            </template>
           </p>
         </div>
 

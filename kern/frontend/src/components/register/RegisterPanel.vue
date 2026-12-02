@@ -15,12 +15,12 @@ import ListenKopf from '../../app-kern/export/ListenKopf.vue'
 import TrefferText from '../../app-kern/export/TrefferText.vue'
 import { filtern, useListenFilter } from '../../app-kern/export/listenFilter'
 import { useAnsicht } from '../../app-kern/composables/useAnsicht'
-import BibelstelleDialog from '../bibel/BibelstelleDialog.vue'
+import { useBibeltext } from '../../composables/useBibeltext'
 
 const props = defineProps({ subjectId: String })
 const emit = defineEmits(['changed'])
 const register = inject('register')
-const bibel = inject('bibel')
+const { oeffneBibelstelle, offeneStelle } = useBibeltext()
 
 const registers = ref([])
 const selectedId = ref('')
@@ -161,8 +161,7 @@ async function removeEntry(entry) {
 }
 // Bibelstelle antippen: Text der Stelle im Register lesen (Textbibel), nicht mehr das PDF laden.
 // Das PDF gibt es nur noch über den kleinen Link „PDF-Seite öffnen“ im Leser.
-const bibelStelle = ref('')
-function inBibelOeffnen(text) { bibelStelle.value = text }
+function inBibelOeffnen(text) { oeffneBibelstelle(text) }
 
 // Das Namensfeld filtert die Liste darunter (ganzer Text, Umlaute/Groß-Klein egal, ein Tippfehler erlaubt):
 // so sieht man vor dem Eintragen, ob es den Namen schon gibt. Leeres Feld = ganze Liste.
@@ -270,7 +269,7 @@ function istEingabe(el) {
 function taste(ev) {
   if (!sprungAktiv.value || ev.ctrlKey || ev.metaKey || ev.altKey || ev.isComposing) return
   if (istEingabe(ev.target) || istEingabe(document.activeElement) || editingId.value || editingLocationId.value) return
-  if (steckbriefEintrag.value || lexikonEintraege.value || bibelStelle.value) return
+  if (steckbriefEintrag.value || lexikonEintraege.value || offeneStelle.value) return
   if (ev.key.length !== 1 || !/\p{L}/u.test(ev.key)) return
   ev.preventDefault()
   praefix.value += ev.key
@@ -466,7 +465,6 @@ onMounted(() => loadRegisters())
         @close="steckbriefEintrag = null" @changed="loadEntries" />
       <LexikonUebernahme v-if="lexikonEintraege" :eintraege="lexikonEintraege" :subject-id="subjectId"
         @close="lexikonEintraege = null" @done="lexikonFertig" />
-      <BibelstelleDialog v-if="bibelStelle" :text="bibelStelle" @schliessen="bibelStelle = ''" />
       <AlphabetLeiste v-if="sprungAktiv" :vorhanden="vorhandeneBuchstaben" :hinweis="praefix ? praefix[0].toUpperCase() + praefix.slice(1) : ''" @springen="zuBuchstabe" />
     </template>
   </template>

@@ -1,28 +1,41 @@
 <script setup>
-import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, inject, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AppHeader from './components/ui/AppHeader.vue'
-import AppNav from './components/ui/AppNav.vue'
 import StudyFab from './components/ui/StudyFab.vue'
+import BibeltextHost from './components/bibel/BibeltextHost.vue'
 import HomeView from './views/HomeView.vue'
 import SubjectsView from './views/SubjectsView.vue'
-import SubjectView from './views/SubjectView.vue'
-import CardsView from './views/CardsView.vue'
-import StudyView from './views/StudyView.vue'
 import LoginView from './views/LoginView.vue'
-import ProfileView from './views/ProfileView.vue'
-import AdressbuchView from './views/AdressbuchView.vue'
-import NotenView from './views/NotenView.vue'
-import BibelView from './views/BibelView.vue'
-import BibliothekView from './views/BibliothekView.vue'
-import SchnelllesenView from './views/SchnelllesenView.vue'
-import PredigtenView from './views/PredigtenView.vue'
-
-import NotizenView from './views/NotizenView.vue'
-import FragenKiView from './views/FragenKiView.vue'
-import GlossarView from './views/GlossarView.vue'
-import KommentareView from './views/KommentareView.vue'
 import PasswortAendernPflichtView from './views/PasswortAendernPflichtView.vue'
 import { abmeldeHinweis, gemeinde, isAdmin, loggedIn, mussPasswortAendern, nachname, username, vorname } from './state/auth'
+
+// Ladezeit (2026-12-01): Start, Fächerliste und Anmeldung sind sofort im ersten Paket. Alle anderen Ansichten
+// kommen als eigene Teile (Code-Splitting) und werden nach der Anmeldung im Leerlauf vorgeladen, damit ein
+// Wechsel trotzdem ohne Wartezeit geht.
+const LADER = {
+  SubjectView: () => import('./views/SubjectView.vue'),
+  CardsView: () => import('./views/CardsView.vue'),
+  StudyView: () => import('./views/StudyView.vue'),
+  ProfileView: () => import('./views/ProfileView.vue'),
+  AdressbuchView: () => import('./views/AdressbuchView.vue'),
+  NotenView: () => import('./views/NotenView.vue'),
+  BibelView: () => import('./views/BibelView.vue'),
+  BibliothekView: () => import('./views/BibliothekView.vue'),
+  SkripteView: () => import('./views/SkripteView.vue'),
+  SchnelllesenView: () => import('./views/SchnelllesenView.vue'),
+  PredigtenView: () => import('./views/PredigtenView.vue'),
+  NotizenView: () => import('./views/NotizenView.vue'),
+  FragenKiView: () => import('./views/FragenKiView.vue'),
+  GlossarView: () => import('./views/GlossarView.vue'),
+  KommentareView: () => import('./views/KommentareView.vue'),
+}
+const { SubjectView, CardsView, StudyView, ProfileView, AdressbuchView, NotenView, BibelView, BibliothekView, SkripteView, SchnelllesenView, PredigtenView, NotizenView, FragenKiView, GlossarView, KommentareView } = Object.fromEntries(
+  Object.entries(LADER).map(([name, lader]) => [name, defineAsyncComponent(lader)]))
+function alleAnsichtenVorladen() {
+  const leerlauf = window.requestIdleCallback || ((fn) => setTimeout(fn, 300))
+  leerlauf(() => Object.values(LADER).forEach((lader) => lader().catch(() => {})))
+}
+watch(loggedIn, (drin) => { if (drin) alleAnsichtenVorladen() })
 
 const IDLE_LOGOUT_MINUTEN = 15   // wie beim Server (MemorySessionStore): 15 Minuten ohne Aktivität
 const IDLE_LOGOUT_MS = IDLE_LOGOUT_MINUTEN * 60 * 1000
@@ -83,10 +96,7 @@ onMounted(async () => {
   <LoginView v-if="loggedIn === false" />
   <PasswortAendernPflichtView v-else-if="loggedIn && mussPasswortAendern" @erledigt="mussPasswortAendern = false" @logout="logout" />
   <template v-else-if="loggedIn">
-    <AppHeader :username="username" :zurueck="view === 'subject'" @nav="nav" @logout="logout" @profile="go('profile')" @back="go('subjects')" />
-    <div class="mx-auto max-w-5xl px-4 pt-4">
-      <AppNav :active="active" @nav="nav" />
-    </div>
+    <AppHeader :username="username" :zurueck="view === 'subject'" :active="active" @nav="nav" @logout="logout" @profile="go('profile')" @back="go('subjects')" />
     <main class="mx-auto max-w-5xl px-4 pb-24 pt-6">
       <HomeView v-if="view === 'home'" @open-subject="(id, t) => go('subject', id, t)" @study="go('study')" @nav="nav" />
       <SubjectsView v-else-if="view === 'subjects'" @open-subject="(id) => go('subject', id, 'uebersicht')" />
@@ -98,6 +108,7 @@ onMounted(async () => {
       <NotenView v-else-if="view === 'noten'" />
       <BibelView v-else-if="view === 'bibel'" />
       <BibliothekView v-else-if="view === 'bibliothek'" />
+      <SkripteView v-else-if="view === 'skripte'" />
       <SchnelllesenView v-else-if="view === 'schnelllesen'" />
       <PredigtenView v-else-if="view === 'predigten'" />
 
@@ -108,5 +119,6 @@ onMounted(async () => {
       <StudyView v-else :deck-id="subjectId" @back="subjectId ? go('subject', subjectId) : go('home')" />
     </main>
     <StudyFab @study="go('study')" />
+    <BibeltextHost />
   </template>
 </template>
