@@ -141,3 +141,25 @@ def test_leerzeichen_nach_ligatur_faellt_weg():
     from app.adapters.outbound.verse_extractor import _zeile_aus_spans
     zeile = _zeile_aus_spans([{"text": "Tag der P\ufb01 ngsten", "size": 8, "font": "Utopia-Regular"}], 8)
     assert zeile.text == "Tag der Pfingsten"
+
+
+def test_teil_ueberschrift_in_kapitaelchen_faellt_aus_dem_verstext():
+    klein = 8 * 0.7
+    pdf = _pdf([[
+        ("kapitel", [t("Anfang.")]),
+        ("text", [v(2), t("Ende von Kapitel eins.")]),
+        ("text", [("D", NORMAL, 8), ("IE", NORMAL, klein), (" Z", NORMAL, 8), ("EIT", NORMAL, klein)]),
+        ("text", [("Kapitel 2 - 5", NORMAL, 7)]),
+        ("kapitel", [t("Neues Kapitel.")]),
+        ("text", [v(2), t("Weiter.")]),
+    ]])
+    ergebnis = PyMuPdfVerseExtractor().buch_lesen(pdf, 1, None)
+    assert ergebnis.verse[1] == (1, 2, "Ende von Kapitel eins.")
+    assert ergebnis.abschnitte[(2, 1)][0].startswith("D")
+    assert "Kapitel 2 - 5" in ergebnis.abschnitte[(2, 1)][0]
+
+
+def test_parallelstellen_mit_4mo_und_5mo():
+    from app.adapters.outbound.verse_extractor import _ist_querverweis_zeile
+    assert _ist_querverweis_zeile("5Mo 11,1-28; 30,15-20; 1Chr 28,8")
+    assert _parallelstellen("4Mo 33,8-9") == ["4Mo 33,8-9"]

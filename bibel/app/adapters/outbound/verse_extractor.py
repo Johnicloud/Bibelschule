@@ -50,7 +50,7 @@ from app.application.ports import VerseExtractor
 from app.domain.bible import find_book
 
 _LIGATUREN = {"ﬂ": "fl", "ﬁ": "fi", "ﬀ": "ff", "ﬃ": "ffi", "ﬄ": "ffl"}
-_QUERVERWEIS_TEIL = re.compile(r"^([1-3]?\s*\.?\s*[^\W\d_][^\d,:;\-–—]*?)\s*\d")
+_QUERVERWEIS_TEIL = re.compile(r"^([1-5]?\s*\.?\s*[^\W\d_][^\d,:;\-–—]*?)\s*\d")
 _QUERVERWEIS_FORTSETZUNG = re.compile(r"^\d")   # z. B. "6,44-45" nach "Joh 17,6;" – dasselbe Buch, nicht wiederholt
 _KOPF_Y = 42.0                 # Seitenzahl + Buch/Kapitel-Kopfzeile stehen nie weiter unten als das
 _FUSSNOTE_ANTEIL = 0.80         # Spannen unter 80 % der Fließtextgröße sind Fußnoten(-zeichen), kein Verstext
@@ -103,6 +103,7 @@ class _Zeile:
     psalm_nummer: int | None = None      # Zeile ist die Psalm-Überschrift „Psalm 23“
     abgesetzt: bool = False              # deutlich mehr Abstand nach oben als zwischen zwei Fließtextzeilen
     buchtitel: bool = False              # „Das Evangelium nach Johannes“ (sehr groß, fett): Grenze zwischen Büchern
+    kapitaelchen: str | None = None      # ganze Zeile in Kapitälchen (Teil-Überschrift), so wie gedruckt
 
     @property
     def leer(self) -> bool:
@@ -215,12 +216,23 @@ def _zeile_aus_spans(spans: list[dict], koerpergroesse: float, regel_erlaubt: bo
     text = "".join(stuecke)
     if not marken and regel_erlaubt:
         text, marken = _regelbasierte_marken(text)
-    return _Zeile(text=text, vers_marken=marken, nur_kursiv=alles_kursiv)
+    zeile = _Zeile(text=text, vers_marken=marken, nur_kursiv=alles_kursiv)
+    # Teil-Überschrift in Kapitälchen („DIE ZEIT DER PATRIARCHEN“: große Anfangsbuchstaben, der Rest in der
+    # kleinen Schrift, die sonst als Fußnote wegfiele) – den ganzen Wortlaut so wie gedruckt merken.
+    roh = "".join(sp["text"] for sp in spans)
+    buchstaben = [c for c in roh if c.isalpha()]
+    hat_klein = any(sp["text"].strip() and koerpergroesse and sp["size"] / koerpergroesse < _FUSSNOTE_ANTEIL
+                    for sp in spans)
+    if not marken and hat_klein and len(buchstaben) >= 3 and all(c.isupper() for c in buchstaben):
+        zeile.kapitaelchen = re.sub(r"\s+", " ", roh).strip()
+    return zeile
 
 
 _KAPITELZAHL_HOEHE = (12.0, 20.0)   # die große Kapitelzahl ist eine gefüllte Grafik, ~15 pt hoch (2 Zeilen)
 _KAPITELZAHL_BREITE = (3.0, 45.0)   # eine bis drei Ziffern
 _PSALM = re.compile(r"^\s*Psalm\s+(\d{1,3})\s*$")
+# „Kapitel 12 - 50“ bzw. „(Psalm 1 – 41)“ unter einer Teil-Überschrift in Kapitälchen
+_TEIL_BEREICH = re.compile(r"^\s*\(?\s*(?:Kapitel|Kap\.|Psalm)\s*\d{1,3}(?:\s*(?:[-–]|bis)\s*\d{1,3})?\s*\)?\s*$")
 _ABSATZ_LUECKE = 3.0                # pt mehr Abstand nach oben als normal = abgesetzte Zeile (Überschrift)
 
 
@@ -350,10 +362,13 @@ def _buchtext_bauen(seiten_zeilen: list[list[_Zeile]]) -> _Rohtext:
     abschnitte: list[tuple[int, str | None, list[str]]] = []
     pos = 0
     titel_gesehen = False
+    nach_teil = False   # direkt nach einer Teil-Überschrift: die nächste kursive Zeile ist eine Überschrift
     for zeilen in seiten_zeilen:
         i = 0
         while i < len(zeilen):
             zeile = zeilen[i]
+            if i > 0 and zeilen[i - 1] is not zeile and not (zeilen[i - 1].kapitaelchen or _TEIL_BEREICH.match(zeilen[i - 1].text)):
+                nach_teil = False
             if zeile.buchtitel:
                 if titel_gesehen and pos > 0:
                     # Der Titel des NÄCHSTEN Buches: hier endet dieses Buch (auch wenn der Seitenindex das
@@ -373,6 +388,31 @@ def _buchtext_bauen(seiten_zeilen: list[list[_Zeile]]) -> _Rohtext:
                 kapitelanfaenge.append((pos + (1 if stuecke else 0), zeile.psalm_nummer))
                 i += 1
                 continue
+            if zeile.kapitaelchen is not None or _TEIL_BEREICH.match(zeile.text):
+                # Teil-Überschrift: Zeilen in Kapitälchen, darunter „Kapitel 12 - 50“. Kein Verstext; sie gehört
+                # als Überschrift zum nächsten Vers. Nur zusammen mit der Bereichszeile (sonst könnte es eine
+                # Verszeile sein, die zufällig nur „HERR“ enthält).
+                ende = i
+                while ende < len(zeilen) and zeilen[ende].kapitaelchen is not None:
+                    ende += 1
+                titel = " ".join(z.kapitaelchen for z in zeilen[i:ende])
+                folgt = zeilen[ende] if ende < len(zeilen) else None
+                if folgt is not None and _TEIL_BEREICH.match(folgt.text):
+                    bereich = re.sub(r"\s+", " ", folgt.text.strip().strip("()"))
+                    abschnitte.append((pos, f"{titel} ({bereich})" if titel else bereich, []))
+                    ende += 1
+                elif titel and folgt is not None and not folgt.vers_marken and _ist_querverweis_zeile(folgt.text):
+                    abschnitte.append((pos, titel, _parallelstellen(folgt.text)))   # z. B. „Mt 24 u. 25; Lk 21,5-37“
+                    ende += 1
+                elif len(titel.split()) >= 3:
+                    abschnitte.append((pos, titel, []))   # drei Wörter in Kapitälchen sind nie Verstext
+                else:
+                    ende = -1
+                if ende >= 0:
+                    ueberschriften.append(pos)
+                    nach_teil = True
+                    i = ende
+                    continue
             ist_ueberschrift = zeile.nur_kursiv and not zeile.vers_marken
             if ist_ueberschrift:
                 # Eine Zwischenüberschrift ist manchmal zweizeilig (eine Art Augenbraue über der eigentlichen
@@ -394,7 +434,7 @@ def _buchtext_bauen(seiten_zeilen: list[list[_Zeile]]) -> _Rohtext:
                     i = ende + 1
                     continue
                 naechste = zeilen[ende] if ende < len(zeilen) else None
-                if zeile.abgesetzt and naechste is not None and (naechste.abgesetzt or naechste.kapitel_anfang
+                if (zeile.abgesetzt or nach_teil) and naechste is not None and (naechste.abgesetzt or naechste.kapitel_anfang
                                                                  or naechste.vers_marken):
                     # Überschrift ohne Bibelstellen: abgesetzt vom Text darüber, und danach beginnt etwas Neues
                     # (Vers, Kapitel oder wieder abgesetzt). Eine kursive Psalm-Angabe wie „Ein Psalm Davids.“
@@ -515,7 +555,8 @@ def _abschnitte_zuordnen(roh: _Rohtext, verse_mit_start: list[tuple[int, int, in
         if ziel is None:
             continue
         alt_titel, alt_stellen = ergebnis.get(ziel, (None, []))
-        ergebnis[ziel] = (alt_titel or titel, alt_stellen + stellen)
+        zusammen = " – ".join(t for t in (alt_titel, titel) if t) or None
+        ergebnis[ziel] = (zusammen, alt_stellen + stellen)
     return ergebnis
 
 
