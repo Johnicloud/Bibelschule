@@ -43,7 +43,7 @@ Getrennt in **Definitionen** (welche Felder gibt es) und **Werte** (was steht be
 | `standard` | str | Schlüssel der Standardfelder, sonst leer |
 
 **Standardfelder** (werden je Fach einmal angelegt, `geltung=alle`, wie eigene Felder umbenennbar, sortierbar, ausblendbar):
-Bedeutung des Namens (text), Lebenszeit/Epoche (text), Herkunft (ort), Familie und Beziehungen (beziehungen), Rolle/Amt (text), Wichtige Ereignisse (ereignisse), Notizen (langtext). Der Name selbst ist der Name des Register-Eintrags.
+Bedeutung des Namens (text), Lebenszeit/Epoche (text), Herkunft (ort), Rolle/Amt (text), Wichtige Ereignisse (ereignisse), Notizen (langtext). Der Name selbst ist der Name des Register-Eintrags.
 
 ### Gruppe (`steckbrief.json` → `gruppen`, je Fach)
 `id`, `subject_id`, `name` (eindeutig im Fach, z. B. „Könige“, „Propheten“, „Apostel“).
@@ -53,7 +53,7 @@ Bedeutung des Namens (text), Lebenszeit/Epoche (text), Herkunft (ort), Familie u
   - text/langtext/datum: str, zahl: float, auswahl: str oder list[str]
   - person/ort: list[eintrag_id]
   - bibelstelle: list[str] (normalisiert, z. B. „1Mo 12,1-3“)
-  - beziehungen: list[{art, person_id, name}] (`name`, wenn die Person nicht im Register steht)
+  - beziehungen: früherer Feldtyp (nur eine Richtung). Seit 2026-12-02 eigener Abschnitt mit Gegenrichtung, siehe `BEZIEHUNGEN.md`. Alte Werte werden beim Start umgewandelt, das Feld wird gelöscht, neue Felder dieses Typs gibt es nicht mehr.
   - ereignisse: list[{text, stellen}]
 - `gruppen`: list[gruppe_id]
 

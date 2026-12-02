@@ -26,6 +26,21 @@ STANDARDARTEN = [
      ("Nachfolger", "Nachfolgerin", "Nachfolger", "Nachfolger")),
 ]
 FAMILIE = ("ehe", "eltern", "geschwister", "grosseltern")
+# Mehrzahl, wenn alle einer Gruppe gleich heißen („Ehefrauen: Hagar, Sara“, „Söhne: Isaak, Ismael“)
+MEHRZAHL = {"Ehemann": "Ehemänner", "Ehefrau": "Ehefrauen", "Vater": "Väter", "Mutter": "Mütter", "Sohn": "Söhne",
+            "Tochter": "Töchter", "Bruder": "Brüder", "Schwester": "Schwestern", "Großvater": "Großväter",
+            "Großmutter": "Großmütter", "Enkelin": "Enkelinnen", "Lehrerin": "Lehrerinnen",
+            "Schülerin / Jüngerin": "Schülerinnen / Jüngerinnen", "Vorgängerin": "Vorgängerinnen",
+            "Nachfolgerin": "Nachfolgerinnen"}
+
+
+def gruppen_titel(ansichten: list[dict]) -> str:
+    """Titel einer Gruppe gleicher Art und Seite: eine Person = ihre Bezeichnung, alle gleich = deren Mehrzahl,
+    gemischt = Mehrzahl der Art (Eltern, Kinder, Ehepartner)."""
+    if len(ansichten) == 1:
+        return ansichten[0]["rolle"]
+    rollen = {v["rolle"] for v in ansichten}
+    return ansichten[0]["rolle_mehrzahl"] if len(rollen) == 1 else ansichten[0]["mehrzahl"]
 
 # Alte Freitext-Arten aus dem früheren Feldtyp „beziehungen“ -> (Art, Seite der anderen Person, ihr Geschlecht)
 ALTE_ARTEN = {
@@ -235,6 +250,7 @@ class BeziehungenService:
         return {"id": b.id, "art_id": art.id, "art_name": art.name, "standard": art.standard,
                 "gegenseitig": art.gegenseitig, "seite": seite,
                 "rolle": rolle.fuer(andere.geschlecht if andere else ""), "mehrzahl": rolle.mehrzahl,
+                "rolle_mehrzahl": MEHRZAHL.get(rolle.fuer(andere.geschlecht if andere else ""), rolle.mehrzahl),
                 "eigene_rolle": eigene.fuer(selbst.geschlecht if selbst else ""),
                 "andere": {"id": andere_id, "name": andere.name if andere else "(gelöscht)",
                            "register_id": andere.register_id if andere else "",
@@ -269,7 +285,7 @@ class BeziehungenService:
             teile = []
             for key in sorted(g):
                 vs = sorted(g[key], key=lambda v: v["andere"]["name"].casefold())
-                titel = vs[0]["rolle"] if len(vs) == 1 else vs[0]["mehrzahl"]
+                titel = gruppen_titel(vs)
                 teile.append(f"{titel}: {', '.join(v['andere']['name'] for v in vs)}")
             out[pid] = "; ".join(teile)
         return out

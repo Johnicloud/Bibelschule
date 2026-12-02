@@ -135,7 +135,10 @@ def test_texte_fuer_export(bz, welt):
     bz.anlegen(a.id, art(bz, "eltern").id, seite="b", andere_id=welt["Isaak"].id)
     bz.anlegen(a.id, art(bz, "eltern").id, seite="b", andere_id=welt["Ismael"].id)
     t = bz.texte("f1")
-    assert t[a.id] == "Ehefrau: Sara; Kinder: Isaak, Ismael"
+    assert t[a.id] == "Ehefrau: Sara; Kinder: Isaak, Ismael"   # Ismael ohne Geschlecht: gemischt -> Kinder
+    bz.set_geschlecht(welt["Ismael"].id, "m")
+    bz.anlegen(a.id, art(bz, "ehe").id, andere_id=welt["Hagar"].id, geschlecht="w")
+    assert bz.texte("f1")[a.id] == "Ehefrauen: Hagar, Sara; Söhne: Isaak, Ismael"
     assert t[welt["Isaak"].id] == "Vater: Abraham"   # Abraham ist durch die Ehe als Mann bekannt
 
 

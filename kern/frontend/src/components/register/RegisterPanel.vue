@@ -153,7 +153,9 @@ async function saveLocation(entry) {
   } catch (e) { locationError.value = e.message }
 }
 async function removeEntry(entry) {
-  const mit = entry.steckbrief_anzahl ? ` Der Steckbrief (${entry.steckbrief_anzahl} ${entry.steckbrief_anzahl === 1 ? 'Feld' : 'Felder'}) wird mit gelöscht.` : ''
+  const n = entry.beziehungen_anzahl
+  const mit = (entry.steckbrief_anzahl ? ` Der Steckbrief (${entry.steckbrief_anzahl} ${entry.steckbrief_anzahl === 1 ? 'Feld' : 'Felder'}) wird mit gelöscht.` : '')
+    + (n ? ` ${n} ${n === 1 ? 'Beziehung' : 'Beziehungen'} zu anderen Personen ${n === 1 ? 'wird' : 'werden'} mit gelöscht.` : '')
   if (!confirm(`„${entry.name}“ aus dem Register löschen?${mit}`)) return
   await register.removeEntry(entry.id)
   await Promise.all([loadRegisters(selectedId.value), loadEntries(), ladenNamen()])
@@ -211,11 +213,25 @@ const exportDaten = computed(() => {
     { key: 'name', titel: 'Name', wert: (e) => e.name },
     { key: 'stellen', titel: 'Bibelstellen', option: 'Bibelstellen', optional: true, wert: (e) => e.refs.map((r) => r.text) },
   ]
+  if (istPersonen.value && entries.value.some((e) => e.beziehungen_anzahl)) {
+    spalten.push({ key: 'beziehungen', titel: 'Beziehungen', option: 'Beziehungen', optional: true, standard: false,
+      wert: (e) => beziehungsTexte.value[e.id] || '' })
+  }
   if (istOrte.value && entries.value.some((e) => e.lat != null)) {
     spalten.push({ key: 'koordinaten', titel: 'Koordinaten', option: 'Koordinaten', optional: true, standard: false,
       wert: (e) => (e.lat != null ? `${e.lat}, ${e.lon}` : '') })
   }
   return { ...basis, merkSchluessel: 'bibelschule.register', zeilen: sichtbareEintraege.value, spalten }
+})
+
+// Nach dem Steckbrief: Einträge und Zahlen neu (eine Beziehung kann eine neue Person angelegt haben)
+function nachSteckbrief() { Promise.all([loadRegisters(selectedId.value), loadEntries(), ladenNamen()]); emit('changed') }
+
+// Beziehungen je Person als Text („Ehefrau: Sara; Kinder: Isaak“) für die optionale Export-Spalte
+const beziehungsTexte = ref({})
+watch([entries, istPersonen], async () => {
+  if (!istPersonen.value || !entries.value.some((e) => e.beziehungen_anzahl)) { beziehungsTexte.value = {}; return }
+  try { beziehungsTexte.value = await register.beziehungsTexte(props.subjectId) } catch { beziehungsTexte.value = {} }
 })
 
 // Steckbrief (nur Personen) und Übernahme ins Lexikon (Personen und Orte, einzeln oder als Auswahl)
@@ -462,7 +478,7 @@ onMounted(() => loadRegisters())
         </template>
       </ListenAnsicht>
       <SteckbriefDialog v-if="steckbriefEintrag" :entry="steckbriefEintrag" :subject-id="subjectId" :bereich="current.art"
-        @close="steckbriefEintrag = null" @changed="loadEntries" />
+        @close="steckbriefEintrag = null" @changed="nachSteckbrief" />
       <LexikonUebernahme v-if="lexikonEintraege" :eintraege="lexikonEintraege" :subject-id="subjectId"
         @close="lexikonEintraege = null" @done="lexikonFertig" />
       <AlphabetLeiste v-if="sprungAktiv" :vorhanden="vorhandeneBuchstaben" :hinweis="praefix ? praefix[0].toUpperCase() + praefix.slice(1) : ''" @springen="zuBuchstabe" />

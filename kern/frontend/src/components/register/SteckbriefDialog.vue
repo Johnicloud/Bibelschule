@@ -2,6 +2,7 @@
 import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue'
 import AppIcon from '../ui/AppIcon.vue'
 import SteckbriefFeld from './SteckbriefFeld.vue'
+import BeziehungenAbschnitt from './BeziehungenAbschnitt.vue'
 import { FELDTYPEN } from '../../application/registerService'
 
 // Steckbrief einer Person bzw. Ortsbeschreibung eines Orts: Felder ausfüllen, Gruppen zuordnen, Felder verwalten.
@@ -18,6 +19,9 @@ const T = computed(() => (props.bereich === 'orte'
       beispiel: 'z. B. Könige', leer: 'Noch keine Gruppen, z. B. Könige, Propheten, Apostel.', feldBsp: 'Name, z. B. Stamm' }))
 const emit = defineEmits(['close', 'changed'])
 const register = inject('register')
+// Die Namen bei Beziehungen springen zur anderen Person: der Dialog zeigt dann deren Steckbrief, „Zurück“ führt zurück.
+const aktuell = ref({ ...props.entry })
+const verlauf = ref([])
 
 const laedt = ref(true)
 const fehler = ref('')
@@ -51,19 +55,36 @@ async function laden() {
   laedt.value = true
   fehler.value = ''
   try {
-    const [sb, felder, gr, regs, eintraege] = await Promise.all([
-      register.steckbrief(props.entry.id), register.felder(props.subjectId, props.bereich), register.gruppen(props.subjectId, props.bereich),
-      register.registers(props.subjectId), register.entriesOfSubject(props.subjectId)])
-    const art = Object.fromEntries(regs.map((r) => [r.id, r.art]))
-    const sortiert = (l) => l.map((e) => ({ id: e.id, name: e.name })).sort((a, b) => a.name.localeCompare(b.name, 'de'))
-    personen.value = sortiert(eintraege.filter((e) => art[e.register_id] === 'personen'))
-    orte.value = sortiert(eintraege.filter((e) => art[e.register_id] === 'orte'))
+    const [sb, felder, gr] = await Promise.all([
+      register.steckbrief(aktuell.value.id), register.felder(props.subjectId, props.bereich), register.gruppen(props.subjectId, props.bereich),
+      personenLaden()])
     alleFelder.value = felder
     gruppen.value = gr
     uebernehmen(sb)
     geaendert.value = false
   } catch (e) { fehler.value = e.message }
   laedt.value = false
+}
+
+async function personenLaden() {
+  const l = await register.personenUndOrte(props.subjectId)
+  personen.value = l.personen
+  orte.value = l.orte
+}
+
+// Zur anderen Person springen (Name bei einer Beziehung antippen) und zurück
+function wechseln(ziel, zurueck = false) {
+  if (geaendert.value && !confirm(`Änderungen ${bereichText()} verwerfen?`)) return
+  if (!zurueck) verlauf.value = [...verlauf.value, aktuell.value]
+  aktuell.value = { ...ziel }
+  modus.value = 'ausfuellen'
+  hinweis.value = ''
+  laden()
+}
+function zurueck() {
+  const ziel = verlauf.value[verlauf.value.length - 1]
+  verlauf.value = verlauf.value.slice(0, -1)
+  wechseln(ziel, true)
 }
 
 function setzeWert(id, v) { werte.value = { ...werte.value, [id]: v }; geaendert.value = true }
@@ -73,7 +94,6 @@ function zumSenden() {
   for (const f of steckbrief.value.felder) {
     let v = werte.value[f.id]
     if (f.typ === 'bibelstelle' && typeof v === 'string') v = v.trim() ? [v] : null
-    if (f.typ === 'beziehungen' && Array.isArray(v)) v = v.filter((b) => b.person_id || (b.name || '').trim())
     if (f.typ === 'ereignisse' && Array.isArray(v)) v = v.filter((z) => (z.text || '').trim() || (z.stellen || '').trim())
     out[f.id] = v === '' ? null : v
   }
@@ -84,7 +104,7 @@ async function speichern(schliessen = true) {
   fehler.value = ''
   speichert.value = true
   try {
-    uebernehmen(await register.setWerte(props.entry.id, zumSenden()))
+    uebernehmen(await register.setWerte(aktuell.value.id, zumSenden()))
     geaendert.value = false
     emit('changed')
     if (schliessen) emit('close')
@@ -106,7 +126,7 @@ async function gruppeUmschalten(g) {
   fehler.value = ''
   const neu = meineGruppen.value.has(g.id) ? [...meineGruppen.value].filter((x) => x !== g.id) : [...meineGruppen.value, g.id]
   try {
-    uebernehmen(await register.setGruppen(props.entry.id, neu), false) // ungespeicherte Eingaben bleiben
+    uebernehmen(await register.setGruppen(aktuell.value.id, neu), false) // ungespeicherte Eingaben bleiben
     gruppen.value = await register.gruppen(props.subjectId, props.bereich)
     emit('changed')
   } catch (e) { fehler.value = e.message }
@@ -139,7 +159,7 @@ async function gruppeLoeschen(g) {
 
 // Felder verwalten
 async function nachVerwalten() {
-  const [sb, felder, gr] = await Promise.all([register.steckbrief(props.entry.id), register.felder(props.subjectId, props.bereich), register.gruppen(props.subjectId, props.bereich)])
+  const [sb, felder, gr] = await Promise.all([register.steckbrief(aktuell.value.id), register.felder(props.subjectId, props.bereich), register.gruppen(props.subjectId, props.bereich)])
   alleFelder.value = felder
   gruppen.value = gr
   uebernehmen(sb, false)
@@ -154,7 +174,7 @@ async function zuVerwalten() {
 function geltungText(f) {
   if (f.geltung === 'alle') return T.value.alle
   if (f.geltung === 'gruppe') return `Gruppe ${gruppen.value.find((g) => g.id === f.gruppe_id)?.name || '?'}`
-  return f.eintrag_id === props.entry.id ? `nur ${props.entry.name}` : `nur ${personen.value.find((p) => p.id === f.eintrag_id)?.name || 'eine Person'}`
+  return f.eintrag_id === aktuell.value.id ? `nur ${aktuell.value.name}` : `nur ${personen.value.find((p) => p.id === f.eintrag_id)?.name || 'eine Person'}`
 }
 function geltungWert(f) {
   if (f.geltung === 'gruppe') return 'gruppe:' + f.gruppe_id
@@ -219,13 +239,17 @@ const typTitel = (t) => FELDTYPEN.find((x) => x.wert === t)?.titel || t
 <template>
   <Teleport to="body">
     <div class="fixed inset-0 z-50 bg-black/40 sm:grid sm:place-items-center sm:p-4" @click.self="schliessen">
-      <div role="dialog" aria-modal="true" :aria-label="`${T.titel} ${entry.name}`"
+      <div role="dialog" aria-modal="true" :aria-label="`${T.titel} ${aktuell.name}`"
         class="flex h-full w-full flex-col bg-theme text-theme-inv shadow-xl sm:h-auto sm:max-h-[90vh] sm:max-w-2xl sm:rounded-2xl sm:border sm:border-highlight">
         <header class="flex items-center gap-2 border-b border-highlight px-4 pb-2 pt-[max(0.5rem,env(safe-area-inset-top))]">
           <div class="min-w-0 flex-1">
             <p class="text-xs uppercase tracking-wide opacity-60">{{ modus === 'verwalten' ? 'Felder verwalten' : T.titel }}</p>
-            <h2 class="break-words text-lg font-semibold leading-tight">{{ entry.name }}</h2>
+            <h2 class="break-words text-lg font-semibold leading-tight">{{ aktuell.name }}</h2>
           </div>
+          <button v-if="modus === 'ausfuellen' && verlauf.length" type="button" class="btn btn-ghost !px-2 !py-2"
+            :title="`Zurück zu ${verlauf[verlauf.length - 1].name}`" @click="zurueck">
+            <AppIcon name="zurueck" class="h-4 w-4" /><span class="max-w-[7rem] truncate">{{ verlauf[verlauf.length - 1].name }}</span>
+          </button>
           <button v-if="modus === 'verwalten'" type="button" class="btn btn-ghost !px-3 !py-2" @click="modus = 'ausfuellen'">
             <AppIcon name="zurueck" class="h-4 w-4" /> Zurück
           </button>
@@ -256,12 +280,15 @@ const typTitel = (t) => FELDTYPEN.find((x) => x.wert === t)?.titel || t
                 </div>
               </section>
 
+              <BeziehungenAbschnitt v-if="bereich === 'personen'" class="mb-4" :person="aktuell" :subject-id="subjectId"
+                :personen="personen" @oeffnen="wechseln" @person-neu="personenLaden" @changed="emit('changed')" />
+
               <p v-if="bereich === 'orte'" class="mb-3 text-sm opacity-70">
-                Koordinaten: {{ entry.lat != null ? `${entry.lat}, ${entry.lon}` : 'noch keine' }} (in der Liste unter dem Ort eintragen)
+                Koordinaten: {{ aktuell.lat != null ? `${aktuell.lat}, ${aktuell.lon}` : 'noch keine' }} (in der Liste unter dem Ort eintragen)
               </p>
               <div class="grid gap-4">
                 <SteckbriefFeld v-for="f in sichtbareFelder" :key="f.id" :feld="f" :model-value="werte[f.id]"
-                  :personen="personen" :orte="orte" :eigene-id="entry.id" :class="f.ausgeblendet ? 'opacity-60' : ''"
+                  :personen="personen" :orte="orte" :eigene-id="aktuell.id" :class="f.ausgeblendet ? 'opacity-60' : ''"
                   @update:model-value="setzeWert(f.id, $event)" />
               </div>
 
@@ -305,8 +332,8 @@ const typTitel = (t) => FELDTYPEN.find((x) => x.wert === t)?.titel || t
                       @change="feldAendern(f, geltungAus($event.target.value))">
                       <option value="alle">{{ T.giltAlle }}</option>
                       <option v-for="g in gruppen" :key="g.id" :value="'gruppe:' + g.id">Gruppe {{ g.name }}</option>
-                      <option :value="'person:' + entry.id">Nur {{ entry.name }}</option>
-                      <option v-if="f.geltung === 'person' && f.eintrag_id !== entry.id" :value="'person:' + f.eintrag_id">{{ geltungText(f) }}</option>
+                      <option :value="'person:' + aktuell.id">Nur {{ aktuell.name }}</option>
+                      <option v-if="f.geltung === 'person' && f.eintrag_id !== aktuell.id" :value="'person:' + f.eintrag_id">{{ geltungText(f) }}</option>
                     </select>
                     <button type="button" class="underline" @click="feldAendern(f, { ausgeblendet: !f.ausgeblendet })">
                       {{ f.ausgeblendet ? 'Einblenden' : 'Ausblenden' }}
@@ -328,7 +355,7 @@ const typTitel = (t) => FELDTYPEN.find((x) => x.wert === t)?.titel || t
                   <select v-model="neuesFeld.geltung" class="input" aria-label="Für wen gilt das neue Feld?">
                     <option value="alle">{{ T.fuerAlle }}</option>
                     <option v-for="g in gruppen" :key="g.id" :value="'gruppe:' + g.id">Für die Gruppe {{ g.name }}</option>
-                    <option :value="'person:' + entry.id">Nur für {{ entry.name }}</option>
+                    <option :value="'person:' + aktuell.id">Nur für {{ aktuell.name }}</option>
                   </select>
                 </div>
                 <textarea v-if="neuesFeld.typ === 'auswahl'" v-model="neuesFeld.optionenText" class="input" rows="2"
