@@ -74,4 +74,13 @@ class Account:
     nachname: str | None = None
     gemeinde: str | None = None
     muss_passwort_aendern: bool = False
+    # Zwei-Faktor-Anmeldung (domain/totp.py): totp_geheimnis gesetzt = aktiv; totp_neu = begonnene, noch nicht
+    # bestätigte Einrichtung; notfallcodes = Hashes der noch unbenutzten Notfall-Codes.
+    totp_geheimnis: str | None = None
+    totp_neu: str | None = None
+    totp_letzter_schritt: int | None = None
+    notfallcodes: list[str] = field(default_factory=list)
+    # Anmeldung über Authentik (seit 2026-12-02): Subject „hashed user ID“ des Authentik-Benutzers. Passwort und
+    # TOTP oben gelten dann nur noch für den Notzugang (NOTZUGANG=an).
+    oidc_sub: str | None = None
     id: str = field(default_factory=new_id)

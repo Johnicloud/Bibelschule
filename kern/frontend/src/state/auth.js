@@ -16,3 +16,6 @@ export const mussPasswortAendern = ref(false)
 // Minuten ohne Benutzung abgemeldet."), gesetzt von App.vue beim Inaktivitäts-Logout, geleert beim nächsten
 // erfolgreichen Anmelden.
 export const abmeldeHinweis = ref('')
+// Anmeldung über Authentik (seit 2026-12-02): Konto, Passwort und Passkeys verwaltet Authentik (kontoUrl).
+export const authentik = ref(false)
+export const kontoUrl = ref('')

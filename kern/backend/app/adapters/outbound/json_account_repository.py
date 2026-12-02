@@ -20,7 +20,10 @@ class JsonAccountRepository(AccountRepository):
         return {d["id"]: Account(id=d["id"], username=d["username"], password_hash=d["password_hash"],
                                   is_admin=d.get("is_admin", False), vorname=d.get("vorname"),
                                   nachname=d.get("nachname"), gemeinde=d.get("gemeinde"),
-                                  muss_passwort_aendern=d.get("muss_passwort_aendern", False))
+                                  muss_passwort_aendern=d.get("muss_passwort_aendern", False),
+                                  totp_geheimnis=d.get("totp_geheimnis"), totp_neu=d.get("totp_neu"),
+                                  totp_letzter_schritt=d.get("totp_letzter_schritt"),
+                                  notfallcodes=d.get("notfallcodes", []), oidc_sub=d.get("oidc_sub"))
                 for d in json.loads(self.path.read_text("utf-8"))}
 
     def _write(self, accounts: dict[str, Account]) -> None:
@@ -28,7 +31,9 @@ class JsonAccountRepository(AccountRepository):
         atomic_write_text(self.path, json.dumps(
             [{"id": a.id, "username": a.username, "password_hash": a.password_hash, "is_admin": a.is_admin,
               "vorname": a.vorname, "nachname": a.nachname, "gemeinde": a.gemeinde,
-              "muss_passwort_aendern": a.muss_passwort_aendern}
+              "muss_passwort_aendern": a.muss_passwort_aendern, "totp_geheimnis": a.totp_geheimnis,
+              "totp_neu": a.totp_neu, "totp_letzter_schritt": a.totp_letzter_schritt, "notfallcodes": a.notfallcodes,
+              "oidc_sub": a.oidc_sub}
              for a in accounts.values()],
             ensure_ascii=False, indent=2))
 

@@ -5,8 +5,14 @@ services:
     environment:
       # Fest eingetragene Dienste (Name=URL). Weitere Dienste melden sich selbst an (siehe ./neuer-dienst.sh).
       SERVICES: karteikarten=http://karteikarten:8000,lesenachweis=http://lesenachweis:8000,register=http://register:8000
+      # Anmeldung über Authentik 212 (Werte in .env, Secret in secrets/oidc_client_secret). Leer = nur eigene Anmeldung.
+      OIDC_AUSSTELLER: ${OIDC_AUSSTELLER:-}
+      OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-bibelschule}
+      OIDC_ADRESSEN: ${OIDC_ADRESSEN:-}       # z. B. https://bibelschule.lionsrv.cloud,http://192.168.18.171:8170
+      NOTZUGANG: ${NOTZUGANG:-aus}            # an = zusätzlich Passwort + Code (nur im Notfall)
     volumes:
-      - ./data/kern:/app/data            # Fächer
+      - ./data/kern:/app/data            # Fächer, Konten, sitzungen.db
+      - ./secrets:/run/secrets:ro        # oidc_client_secret (Rechte 600, nicht im Repo)
     depends_on: [karteikarten, lesenachweis, register]
     restart: unless-stopped
 

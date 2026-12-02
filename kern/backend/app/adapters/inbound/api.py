@@ -2,20 +2,27 @@
 Eigene Wege: /api/subjects, /api/services, /api/registry, /api/sync, /api/overview.
 Alles andere: /api/<dienst>/... wird an den Dienst weitergereicht (z. B. /api/karteikarten/decks).
 Interaktive Doku: /api/docs"""
+from urllib.parse import parse_qs, quote
+
 from fastapi import APIRouter, FastAPI, Request
-from fastapi.responses import JSONResponse, Response
+from fastapi.responses import JSONResponse, RedirectResponse, Response
 from pydantic import BaseModel
 from starlette.concurrency import run_in_threadpool
 
+from app.application.anmelde_service import AnmeldeService
 from app.application.auth_service import AuthService
+from app.application.heikel import ist_heikel
 from app.application.services import SubjectService
-from app.domain.errors import Forbidden, InvalidInput, NotFound, Unauthorized
+from app.domain.errors import (AnmeldungAbgelehnt, BestaetigungNoetig, Forbidden, InvalidInput, NotFound, Unauthorized,
+                               ZweiterFaktorNoetig)
 from app.domain.models import Subject
 
 SESSION_COOKIE = "session"
+SITZUNG_MAX_AGE = 60 * 60 * 24 * 90   # Cookie 90 Tage, die Sitzung selbst gilt 30 Tage gleitend (sitzungen.db)
 # Ohne Anmeldung erreichbar: Gesundheitscheck, Selbstanmeldung der Dienste (interner Docker-Verkehr,
-# kommt nicht vom Browser) und die Anmeldung selbst.
-PUBLIC_PATHS = {"/api/health", "/api/registry", "/api/login"}
+# kommt nicht vom Browser) und die Anmeldung selbst (Authentik bzw. Notzugang).
+PUBLIC_PATHS = {"/api/health", "/api/registry", "/api/login", "/api/anmelden", "/api/anmelden/rueckruf",
+                "/api/anmelden/rueckkanal", "/api/anmelden/info"}
 
 
 class SubjectIn(BaseModel):
@@ -83,6 +90,16 @@ class RegistryIn(BaseModel):
 class LoginIn(BaseModel):
     username: str
     password: str
+    code: str | None = None
+
+
+class CodeIn(BaseModel):
+    code: str
+
+
+class ZweiFaktorAusIn(BaseModel):
+    password: str
+    code: str = ""
 
 
 class PasswordIn(BaseModel):
@@ -106,10 +123,17 @@ class AdminStatusIn(BaseModel):
     is_admin: bool
 
 
+def qr_svg(text: str) -> str:
+    import segno   # erst hier geladen: nur für die 2FA-Einrichtung nötig
+    return segno.make(text, error="m").svg_inline(scale=5, border=2, dark="#0f172a", light="#ffffff")
+
+
 def account_out(account) -> dict:
     return {"username": account.username, "is_admin": account.is_admin, "vorname": account.vorname,
+            "authentik": bool(account.oidc_sub),
             "nachname": account.nachname, "gemeinde": account.gemeinde,
-            "muss_passwort_aendern": account.muss_passwort_aendern}
+            "muss_passwort_aendern": account.muss_passwort_aendern,
+            "zwei_faktor": bool(account.totp_geheimnis), "notfallcodes_uebrig": len(account.notfallcodes)}
 
 
 def subject_out(s: Subject, synced: dict[str, bool] | None = None) -> dict:
@@ -125,20 +149,103 @@ def subject_out(s: Subject, synced: dict[str, bool] | None = None) -> dict:
     return out
 
 
-def create_app(service: SubjectService, auth: AuthService) -> FastAPI:
+def create_app(service: SubjectService, auth: AuthService, anmeldung: AnmeldeService | None = None,
+               notzugang: bool = True) -> FastAPI:
+    """notzugang: eigene Anmeldung mit Passwort + Code (POST /api/login). Mit Authentik nur im Notfall an."""
     app = FastAPI(title="Bibelschule (Kern)", docs_url="/api/docs", openapi_url="/api/openapi.json")
     api = APIRouter(prefix="/api")
 
+    def _pruefen(request: Request) -> JSONResponse | None:
+        token = request.cookies.get(SESSION_COOKIE)
+        sitzung = auth.sessions.get(token) if token else None
+        if sitzung is None or (anmeldung and not anmeldung.lebenszeichen(token, sitzung)) \
+                or auth.current_account(token) is None:
+            return JSONResponse({"detail": "Bitte anmelden."}, status_code=401)
+        if anmeldung and ist_heikel(request.method, request.url.path) and not anmeldung.ist_frisch(sitzung):
+            return JSONResponse({"detail": "Bitte bestätige diese Aktion noch einmal mit Passkey oder Code.",
+                                 "bestaetigen": True}, status_code=403)
+        return None
+
     @app.middleware("http")
     async def require_login(request: Request, call_next):
-        """Alles außer PUBLIC_PATHS braucht eine gültige Sitzung (Cookie). Konten legt man per Skript an
-        (./neues-konto.sh), keine Selbstregistrierung. Schützt damit auch jeden weitergereichten Dienst
-        (/api/<dienst>/…), da die Oberfläche nur über den Kern spricht."""
+        """Alles außer PUBLIC_PATHS braucht eine gültige Sitzung (Cookie). Schützt damit auch jeden weitergereichten
+        Dienst (/api/<dienst>/…), da die Oberfläche nur über den Kern spricht. Heikle Aktionen (application/heikel.py)
+        brauchen zusätzlich eine frische Anmeldung. Einmal am Tag fragt der Kern Authentik (Lebenszeichen)."""
         if request.url.path not in PUBLIC_PATHS:
-            token = request.cookies.get(SESSION_COOKIE)
-            if auth.current_account(token) is None:
-                return JSONResponse({"detail": "Bitte anmelden."}, status_code=401)
+            antwort = await run_in_threadpool(_pruefen, request)
+            if antwort is not None:
+                return antwort
         return await call_next(request)
+
+    def _cookie(response: Response, token: str, basis: str) -> None:
+        response.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="lax", path="/", max_age=SITZUNG_MAX_AGE,
+                            secure=basis.startswith("https://"))
+
+    def _basis(request: Request) -> str:
+        return anmeldung.basis_fuer(request.headers.get("host"))
+
+    @app.exception_handler(AnmeldungAbgelehnt)
+    async def _abgelehnt(_, e):
+        return JSONResponse({"detail": str(e)}, status_code=401)
+
+    @app.exception_handler(BestaetigungNoetig)
+    async def _bestaetigen(_, e):
+        return JSONResponse({"detail": str(e), "bestaetigen": True}, status_code=403)
+
+    # --- Anmeldung über Authentik --------------------------------------------------------------------------
+    @api.get("/anmelden/info")
+    def anmelden_info():
+        return {"authentik": bool(anmeldung and anmeldung.eingerichtet), "notzugang": notzugang}
+
+    @api.get("/anmelden")
+    def anmelden(request: Request, ziel: str = "/"):
+        if not (anmeldung and anmeldung.eingerichtet):
+            return RedirectResponse("/?anmeldefehler=" + quote("Anmeldung über Authentik ist nicht eingerichtet."), 303)
+        return RedirectResponse(anmeldung.beginnen(_basis(request), ziel), 303)
+
+    @api.get("/anmelden/rueckruf")
+    def anmelden_rueckruf(request: Request, state: str = "", code: str = "", error: str = ""):
+        try:
+            if not (anmeldung and anmeldung.eingerichtet):
+                raise AnmeldungAbgelehnt("Anmeldung über Authentik ist nicht eingerichtet.")
+            if error or not code:
+                raise AnmeldungAbgelehnt("Die Anmeldung wurde abgebrochen.")
+            token, ziel = anmeldung.rueckruf(state, code)
+        except AnmeldungAbgelehnt as e:
+            return RedirectResponse("/?anmeldefehler=" + quote(str(e)), 303)
+        antwort = RedirectResponse(ziel, 303)
+        _cookie(antwort, token, _basis(request))
+        return antwort
+
+    @api.get("/anmelden/bestaetigen")
+    def anmelden_bestaetigen(request: Request, ziel: str = "/"):
+        """Heikle Aktion: Authentik fragt neu (Passkey oder Passwort + Code), danach zurück zu `ziel`."""
+        if not (anmeldung and anmeldung.eingerichtet):
+            return RedirectResponse(ziel if ziel.startswith("/") and not ziel.startswith("//") else "/", 303)
+        return RedirectResponse(anmeldung.beginnen(_basis(request), ziel, bestaetigen=True,
+                                                   bisher=request.cookies.get(SESSION_COOKIE)), 303)
+
+    @api.get("/anmelden/frisch")
+    def anmelden_frisch_status(request: Request):
+        token = request.cookies.get(SESSION_COOKIE)
+        return {"frisch": not anmeldung or anmeldung.ist_frisch(auth.sessions.get(token))}
+
+    @api.post("/anmelden/frisch", status_code=204)
+    def anmelden_frisch():
+        """Heikel (heikel.py): kommt nur durch, wenn die Anmeldung frisch ist, sonst 403 bestaetigen."""
+
+    @api.post("/anmelden/rueckkanal")
+    async def anmelden_rueckkanal(request: Request):
+        """OIDC Back-Channel-Logout von Authentik (Formularfeld logout_token)."""
+        felder = parse_qs((await request.body()).decode("utf-8", "replace"))
+        logout_token = (felder.get("logout_token") or [""])[0]
+        if not (anmeldung and anmeldung.eingerichtet) or not logout_token:
+            return JSONResponse({"detail": "logout_token fehlt"}, status_code=400)
+        try:
+            anzahl = await run_in_threadpool(anmeldung.rueckkanal, logout_token)
+        except AnmeldungAbgelehnt as e:
+            return JSONResponse({"detail": str(e)}, status_code=400)
+        return {"beendet": anzahl}
 
     @app.exception_handler(NotFound)
     async def _not_found(_, e):
@@ -150,7 +257,8 @@ def create_app(service: SubjectService, auth: AuthService) -> FastAPI:
 
     @app.exception_handler(Unauthorized)
     async def _unauthorized(_, e):
-        return JSONResponse({"detail": str(e)}, status_code=401)
+        # zweiter_faktor: Passwort war richtig, die Oberfläche soll jetzt nach dem App-Code fragen
+        return JSONResponse({"detail": str(e), "zweiter_faktor": isinstance(e, ZweiterFaktorNoetig)}, status_code=401)
 
     @app.exception_handler(Forbidden)
     async def _forbidden(_, e):
@@ -161,9 +269,12 @@ def create_app(service: SubjectService, auth: AuthService) -> FastAPI:
         return {"status": "ok"}
 
     @api.post("/login")
-    def login(body: LoginIn, response: Response):
-        token = auth.login(body.username, body.password)
-        response.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="lax", path="/", max_age=60 * 60 * 24 * 30)
+    def login(body: LoginIn, request: Request, response: Response):
+        """Notzugang: eigene Anmeldung mit Passwort + Code, nur mit NOTZUGANG=an (sonst Authentik)."""
+        if not notzugang:
+            raise Forbidden("Die Anmeldung läuft über Authentik.")
+        token = auth.login(body.username, body.password, body.code)
+        response.set_cookie(SESSION_COOKIE, token, httponly=True, samesite="lax", path="/", max_age=SITZUNG_MAX_AGE)
         return account_out(auth.current_account(token))
 
     @api.post("/logout", status_code=204)
@@ -175,7 +286,8 @@ def create_app(service: SubjectService, auth: AuthService) -> FastAPI:
 
     @api.get("/me")
     def me(request: Request):
-        return account_out(auth.current_account(request.cookies.get(SESSION_COOKIE)))
+        return {**account_out(auth.current_account(request.cookies.get(SESSION_COOKIE))),
+                "konto_url": anmeldung.konto_url() if anmeldung else None}
 
     @api.put("/me/password", status_code=204)
     def change_password(request: Request, body: PasswordIn):
@@ -188,6 +300,29 @@ def create_app(service: SubjectService, auth: AuthService) -> FastAPI:
         account = auth.current_account(request.cookies.get(SESSION_COOKIE))
         return account_out(auth.update_profile(account.id, body.vorname, body.nachname, body.gemeinde))
 
+    @api.post("/me/zwei-faktor/beginnen")
+    def zwei_faktor_beginnen(request: Request):
+        """Neues Geheimnis + QR-Code (SVG) für die Authenticator-App; aktiv erst nach /bestaetigen."""
+        account = auth.current_account(request.cookies.get(SESSION_COOKIE))
+        daten = auth.zwei_faktor_beginnen(account.id)
+        return {**daten, "qr_svg": qr_svg(daten["adresse"])}
+
+    @api.post("/me/zwei-faktor/bestaetigen")
+    def zwei_faktor_bestaetigen(request: Request, body: CodeIn):
+        """Schaltet 2FA ein; die Antwort zeigt die Notfall-Codes EINMAL."""
+        account = auth.current_account(request.cookies.get(SESSION_COOKIE))
+        return {"notfallcodes": auth.zwei_faktor_bestaetigen(account.id, body.code)}
+
+    @api.post("/me/zwei-faktor/aus", status_code=204)
+    def zwei_faktor_aus(request: Request, body: ZweiFaktorAusIn):
+        account = auth.current_account(request.cookies.get(SESSION_COOKIE))
+        auth.zwei_faktor_abschalten(account.id, body.password, body.code)
+
+    @api.post("/accounts/{username}/zwei-faktor-zuruecksetzen", status_code=204)
+    def zwei_faktor_zuruecksetzen(request: Request, username: str):
+        _require_admin(request)
+        auth.zwei_faktor_zuruecksetzen(username)
+
     def _require_admin(request: Request):
         account = auth.current_account(request.cookies.get(SESSION_COOKIE))
         if not account.is_admin:
@@ -197,7 +332,8 @@ def create_app(service: SubjectService, auth: AuthService) -> FastAPI:
     def list_accounts(request: Request):
         """Nur Admins; nie der Passwort-Hash."""
         _require_admin(request)
-        return [{"username": a.username, "is_admin": a.is_admin, "muss_passwort_aendern": a.muss_passwort_aendern}
+        return [{"username": a.username, "is_admin": a.is_admin, "muss_passwort_aendern": a.muss_passwort_aendern,
+                 "zwei_faktor": bool(a.totp_geheimnis)}
                 for a in auth.list_accounts()]
 
     @api.post("/accounts", status_code=201)

@@ -1,7 +1,8 @@
 <script setup>
 import { computed, inject, onMounted, ref } from 'vue'
 import AppIcon from '../components/ui/AppIcon.vue'
-import { gemeinde, isAdmin, nachname, username as currentUsername, vorname } from '../state/auth'
+import ZweiFaktorPanel from '../components/ui/ZweiFaktorPanel.vue'
+import { authentik, gemeinde, isAdmin, kontoUrl, nachname, username as currentUsername, vorname } from '../state/auth'
 
 defineEmits(['back'])
 const auth = inject('auth')
@@ -78,6 +79,13 @@ async function passwortZuruecksetzen(a) {
   } catch (e) { adminError.value = e.message }
 }
 
+async function zweiFaktorZuruecksetzen(a) {
+  if (!confirm(`Zwei-Faktor-Anmeldung für „${a.username}“ abschalten (z. B. Handy verloren)? Das Konto wird überall abgemeldet und meldet sich danach nur mit Passwort an.`)) return
+  adminError.value = ''
+  try { await auth.zweiFaktorZuruecksetzen(a.username); await load() }
+  catch (e) { adminError.value = e.message }
+}
+
 async function changePassword() {
   pwError.value = ''
   pwSuccess.value = false
@@ -125,7 +133,16 @@ onMounted(() => { load(); loadServices() })
     </form>
   </section>
 
-  <section class="panel mt-6 p-5">
+  <section v-if="authentik" class="panel mt-6 p-5">
+    <h2 class="text-lg font-semibold">Anmeldung</h2>
+    <p class="mt-1 text-sm opacity-70">
+      Du meldest dich über Authentik an. Passkeys, Passwort, Code und angemeldete Geräte verwaltest du dort.
+      Neue Benutzer legt der Admin in Authentik an (Gruppe bibelschule-benutzer oder bibelschule-admin).
+    </p>
+    <a v-if="kontoUrl" :href="kontoUrl" target="_blank" rel="noopener" class="btn btn-outline mt-3 inline-flex">Konto bei Authentik öffnen</a>
+  </section>
+
+  <section v-if="!authentik" class="panel mt-6 p-5">
     <h2 class="text-lg font-semibold">Passwort ändern</h2>
     <form class="mt-4 grid gap-3 sm:max-w-sm" @submit.prevent="changePassword">
       <input v-model="oldPassword" type="password" class="input" placeholder="Bisheriges Passwort" aria-label="Bisheriges Passwort" autocomplete="current-password" />
@@ -137,7 +154,9 @@ onMounted(() => { load(); loadServices() })
     </form>
   </section>
 
-  <section v-if="isAdmin" class="panel mt-6 p-5">
+  <ZweiFaktorPanel v-if="!authentik" />
+
+  <section v-if="isAdmin && !authentik" class="panel mt-6 p-5">
     <h2 class="text-lg font-semibold">Benutzer</h2>
     <p v-if="loadError" class="mt-2 text-sm text-rose-600 dark:text-rose-400">{{ loadError }}</p>
     <p v-if="adminError" class="mt-2 text-sm text-error">{{ adminError }}</p>
@@ -164,6 +183,7 @@ onMounted(() => { load(); loadServices() })
             Admin
           </label>
           <button type="button" class="btn btn-ghost !px-2 !py-1" @click="passwortZuruecksetzen(a)">Passwort neu setzen</button>
+          <button v-if="a.zwei_faktor" type="button" class="btn btn-ghost !px-2 !py-1" @click="zweiFaktorZuruecksetzen(a)">2FA zurücksetzen</button>
         </span>
       </li>
     </ul>

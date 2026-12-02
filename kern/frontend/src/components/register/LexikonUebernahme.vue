@@ -2,6 +2,7 @@
 import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue'
 import AppIcon from '../ui/AppIcon.vue'
 import { lexikonStelle } from '../../application/registerService'
+const auth = inject('auth')
 
 // Personen und Orte aus dem Register ins allgemeine Lexikon übernehmen. Gibt es den Begriff dort schon
 // (gleicher oder sehr ähnlicher Name), stehen beide Einträge nebeneinander und man entscheidet je Begriff:
@@ -60,8 +61,12 @@ function zusammengefuehrt(p) {
 }
 
 async function ausfuehren() {
-  laeuft.value = true
   fehler.value = ''
+  // Zusammenführen gilt als heikel: erst frisch bestätigen (Authentik), sonst holt http.js die Bestätigung.
+  if (posten.value.some((p) => p.wahl === 'merge')) {
+    try { await auth.frisch() } catch { return }
+  }
+  laeuft.value = true
   for (const p of posten.value) {
     if (p.wahl === 'skip') { p.ergebnis = 'übersprungen'; continue }
     if (p.ergebnis.startsWith('✓')) continue
