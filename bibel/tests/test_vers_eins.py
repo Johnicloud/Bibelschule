@@ -163,3 +163,17 @@ def test_parallelstellen_mit_4mo_und_5mo():
     from app.adapters.outbound.verse_extractor import _ist_querverweis_zeile
     assert _ist_querverweis_zeile("5Mo 11,1-28; 30,15-20; 1Chr 28,8")
     assert _parallelstellen("4Mo 33,8-9") == ["4Mo 33,8-9"]
+
+
+def test_klammerzahl_markiert_vers_eins_vor_der_kapitelzahl():
+    """Hos 13/14: „[14,1] Samaria muß es büßen“ steht im Druck vor der großen Kapitelzahl 14."""
+    pdf = _pdf([[
+        ("kapitel", [t("Anfang.")]),
+        ("text", [v(2), t("Ende von dreizehn.")]),
+        ("text", [("[2,1]", FETT, 7.2), t("Samaria muss es büßen.")]),
+        ("kapitel", [v(2), t("Kehre um, o Israel.")]),
+        ("text", [v(3), t("Nehmt Worte mit euch.")]),
+    ]])
+    ergebnis = PyMuPdfVerseExtractor().buch_lesen(pdf, 1, None)
+    assert [(k, n) for k, n, _ in ergebnis.verse] == [(1, 1), (1, 2), (2, 1), (2, 2), (2, 3)]
+    assert ergebnis.verse[2][2] == "Samaria muss es büßen."

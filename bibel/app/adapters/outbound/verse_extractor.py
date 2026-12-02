@@ -42,7 +42,7 @@ Kapitels. Ergebnisse sind weiterhin ein Vorschlag zum Prüfen und Nachbessern (s
 Entscheidungen), keine redaktionell geprüfte Ausgabe."""
 import hashlib
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 import pymupdf
 
@@ -104,6 +104,7 @@ class _Zeile:
     abgesetzt: bool = False              # deutlich mehr Abstand nach oben als zwischen zwei Fließtextzeilen
     buchtitel: bool = False              # „Das Evangelium nach Johannes“ (sehr groß, fett): Grenze zwischen Büchern
     kapitaelchen: str | None = None      # ganze Zeile in Kapitälchen (Teil-Überschrift), so wie gedruckt
+    doppel_marken: list = field(default_factory=list)   # [(Stelle, Kapitel, Vers)] aus „[14,1]“ (andere Zählung)
 
     @property
     def leer(self) -> bool:
@@ -174,6 +175,7 @@ def _zeile_aus_spans(spans: list[dict], koerpergroesse: float, regel_erlaubt: bo
 
     stuecke: list[str] = []
     marken: list[tuple[int, int]] = []
+    doppel_marken: list[tuple[int, int, int]] = []
     pos = 0
     alles_kursiv = True
     irgendwas_gesehen = False
@@ -199,6 +201,12 @@ def _zeile_aus_spans(spans: list[dict], koerpergroesse: float, regel_erlaubt: bo
                 continue
         irgendwas_gesehen = True
         if _VERSZAHL_MIN_ANTEIL <= anteil <= _VERSZAHL_MAX_ANTEIL and _ist_fett(span["font"]):
+            doppel = re.fullmatch(r"\s*\[?\s*(\d{1,3})\s*,\s*(\d{1,3})\s*\]?\s*", text)
+            if doppel:
+                # „[14,1]“: Kapitel UND Vers, im Druck in Klammern – die Zählung anderer Ausgaben (Hos 14,1 =
+                # 13,16 in englischer Zählung). Ausgewertet in `_verse_bauen`.
+                doppel_marken.append((pos, int(doppel.group(1)), int(doppel.group(2))))
+                continue
             zahl_text = re.sub(r"\D", "", text)
             if zahl_text:
                 if marken and marken[-1][0] == pos:
@@ -216,7 +224,8 @@ def _zeile_aus_spans(spans: list[dict], koerpergroesse: float, regel_erlaubt: bo
     text = "".join(stuecke)
     if not marken and regel_erlaubt:
         text, marken = _regelbasierte_marken(text)
-    zeile = _Zeile(text=text, vers_marken=marken, nur_kursiv=alles_kursiv)
+    zeile = _Zeile(text=text, vers_marken=marken, nur_kursiv=alles_kursiv,
+                   doppel_marken=doppel_marken if not (not marken and regel_erlaubt) else [])
     # Teil-Überschrift in Kapitälchen („DIE ZEIT DER PATRIARCHEN“: große Anfangsbuchstaben, der Rest in der
     # kleinen Schrift, die sonst als Fußnote wegfiele) – den ganzen Wortlaut so wie gedruckt merken.
     roh = "".join(sp["text"] for sp in spans)
@@ -331,6 +340,7 @@ class _Rohtext:
     ueberschriften: list[int]                           # Stellen verworfener Zwischenüberschriften
     kapitelanfaenge: list[tuple[int, int | None]]       # (Stelle, Kapitelnummer falls bekannt, z. B. Psalm)
     abschnitte: list[tuple[int, str | None, list[str]]]  # (Stelle, Überschrift, Parallelstellen)
+    doppelmarken: list = field(default_factory=list)    # (Stelle, Kapitel, Vers) aus „[14,1]“
 
 
 def _parallelstellen(zeile: str) -> list[str]:
@@ -360,6 +370,7 @@ def _buchtext_bauen(seiten_zeilen: list[list[_Zeile]]) -> _Rohtext:
     ueberschriften: list[int] = []
     kapitelanfaenge: list[tuple[int, int | None]] = []
     abschnitte: list[tuple[int, str | None, list[str]]] = []
+    doppel: list[tuple[int, int, int]] = []
     pos = 0
     titel_gesehen = False
     nach_teil = False   # direkt nach einer Teil-Überschrift: die nächste kursive Zeile ist eine Überschrift
@@ -373,10 +384,10 @@ def _buchtext_bauen(seiten_zeilen: list[list[_Zeile]]) -> _Rohtext:
                 if titel_gesehen and pos > 0:
                     # Der Titel des NÄCHSTEN Buches: hier endet dieses Buch (auch wenn der Seitenindex das
                     # nächste Buch eine Seite zu spät beginnen lässt).
-                    return _Rohtext("".join(stuecke), marken, ueberschriften, kapitelanfaenge, abschnitte)
+                    return _Rohtext("".join(stuecke), marken, ueberschriften, kapitelanfaenge, abschnitte, doppel)
                 # Titel dieses Buches: was davor steht, ist das Ende des vorigen Buches (Seitenindex eine Seite
                 # zu früh) – weg damit.
-                stuecke, marken, ueberschriften, kapitelanfaenge, abschnitte = [], [], [], [], []
+                stuecke, marken, ueberschriften, kapitelanfaenge, abschnitte, doppel = [], [], [], [], [], []
                 pos = 0
                 titel_gesehen = True
                 i += 1
@@ -458,11 +469,12 @@ def _buchtext_bauen(seiten_zeilen: list[list[_Zeile]]) -> _Rohtext:
                 kapitelanfaenge.append((pos + len(trenner), None))
             if zeile.vers_marken:
                 marken.extend((pos + len(trenner) + stelle, zahl) for stelle, zahl in zeile.vers_marken)
+            doppel.extend((pos + len(trenner) + stelle, k, v) for stelle, k, v in zeile.doppel_marken)
             stueck = trenner + zeile.text
             stuecke.append(stueck)
             pos += len(stueck)
             i += 1
-    return _Rohtext("".join(stuecke), marken, ueberschriften, kapitelanfaenge, abschnitte)
+    return _Rohtext("".join(stuecke), marken, ueberschriften, kapitelanfaenge, abschnitte, doppel)
 
 
 def _verse_aus_marken(text: str, marken: list[tuple[int, int]], ueberschriften: list[int]) -> list[tuple[int, int, str]]:
@@ -483,7 +495,8 @@ def _verse_bauen(roh: _Rohtext) -> tuple[list[tuple[int, int, str]], list[str]]:
        verworfene Zwischenüberschrift davor Vers 1 vom vorigen Kapitel; gibt es keine, hängt Vers 1 am letzten
        Vers des vorigen Kapitels (Hinweis für die Prüfliste, die Gegenprüfung im Dienst trennt ihn ggf.)."""
     text, ueberschriften = roh.text, sorted(roh.ueberschriften)
-    ereignisse = sorted([(p, 0, n) for p, n in roh.kapitelanfaenge] + [(p, 1, n) for p, n in roh.marken])
+    ereignisse = sorted([(p, 0, n) for p, n in roh.kapitelanfaenge] + [(p, 1, n) for p, n in roh.marken]
+                        + [(p, 2, (k, v)) for p, k, v in roh.doppelmarken])
     hinweise: list[str] = []
     ergebnisse: list[tuple[int, int, str]] = []
 
@@ -501,8 +514,26 @@ def _verse_bauen(roh: _Rohtext) -> tuple[list[tuple[int, int, str]], list[str]]:
     letzte_nummer = 1   # Vers 1 ist (außer in den Psalmen) nie selbst nummeriert
     start = 0
     begonnen = False    # schon ein Kapitelanfang oder eine Verszahl gesehen?
+    explizit = False    # Kapitel wurde über eine Klammerzahl „[14,1]“ begonnen, noch kein Vers 2
     for i, (stelle, art, nummer) in enumerate(ereignisse):
+        if art == 2:   # Klammerzahl „[K,V]“ (Zählung anderer Ausgaben)
+            k, v = nummer
+            if begonnen and k == kapitel + 1 and v == 1:
+                # Vers 1 des nächsten Kapitels steht im Druck noch VOR der großen Kapitelzahl (Hos 14,1 =
+                # 13,16 in englischer Zählung). Die Klammerzahl markiert ihn genau.
+                ausgeben(kapitel, letzte_nummer, text[start:stelle])
+                hinweise.append(f"Kapitel {k}: Vers 1 über die Klammerzahl [{k},{v}] erkannt, er steht im Druck "
+                                f"vor der Kapitelzahl (in anderen Ausgaben {kapitel},{letzte_nummer + 1}; Text "
+                                f"vollständig, nur andere Zählung)")
+                kapitel, letzte_nummer, start, explizit = k, 1, stelle, True
+            else:
+                hinweise.append(f"Klammerzahl [{k},{v}] im Druck (Zählung anderer Ausgaben) bei {kapitel},"
+                                f"{letzte_nummer}: hier gilt die Hauptzählung, Text bleibt dort")
+            continue
         if art == 0:   # Kapitelanfang
+            if explizit and nummer is None:
+                explizit = False   # die Kapitelzahl zum schon begonnenen Kapitel (nach „[14,1]“)
+                continue
             naechste = next((n for _p, a, n in ereignisse[i + 1:] if a == 1), None)
             if naechste is not None and naechste > 2 and naechste >= letzte_nummer and nummer is None:
                 hinweise.append(f"Kapitelzahl-Grafik ohne Vers 1/2 danach übergangen (nach {kapitel},{letzte_nummer})")
@@ -516,6 +547,7 @@ def _verse_bauen(roh: _Rohtext) -> tuple[list[tuple[int, int, str]], list[str]]:
             letzte_nummer = 1
             start = stelle
             continue
+        explizit = False
         ist_sprung = nummer >= letzte_nummer and nummer > letzte_nummer + _UNPLAUSIBLER_SPRUNG
         if ist_sprung:
             continue   # keine Versgrenze, sondern z. B. eine Jahreszahl mitten im Vers – Text läuft weiter
