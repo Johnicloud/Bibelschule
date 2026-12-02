@@ -36,7 +36,7 @@ _BOOKS: list[tuple[str, str, list[str], int]] = [
     ("Hes", "Hesekiel", ["Ezechiel", "Ez"], 48),
     ("Dan", "Daniel", [], 12),
     ("Hos", "Hosea", [], 14),
-    ("Joel", "Joel", [], 3),
+    ("Joel", "Joel", [], 4),   # deutsche Zählung (Schlachter, Luther): Joel 4 = engl. Joel 3
     ("Am", "Amos", [], 9),
     ("Obd", "Obadja", ["Ob"], 1),
     ("Jon", "Jona", [], 4),
@@ -46,7 +46,7 @@ _BOOKS: list[tuple[str, str, list[str], int]] = [
     ("Zef", "Zefanja", ["Zeph"], 3),
     ("Hag", "Haggai", [], 2),
     ("Sach", "Sacharja", [], 14),
-    ("Mal", "Maleachi", [], 4),
+    ("Mal", "Maleachi", [], 3),   # deutsche Zählung: Mal 3,19-24 = engl. Mal 4
     ("Mt", "Matthäus", ["Matth", "Matthäusevangelium"], 28),
     ("Mk", "Markus", ["Markusevangelium"], 16),
     ("Lk", "Lukas", ["Lukasevangelium"], 24),

@@ -32,8 +32,8 @@ def verweis_out(v: Verweis) -> dict:
     return {"id": v.id, "stelle": v.stelle, "art": v.art, "referenz": v.referenz, "titel": v.titel}
 
 
-def index_out(index: Bibelindex, hat_verse: bool = False) -> dict:
-    return {"dateiname": index.dateiname, "hat_verse": hat_verse,
+def index_out(index: Bibelindex, hat_verse: bool = False, quelle: str = "") -> dict:
+    return {"dateiname": index.dateiname, "hat_verse": hat_verse, "quelle": quelle,
             "buecher": [{"index": b.buch_index, "short": BOOKS[b.buch_index].short, "name": BOOKS[b.buch_index].name,
                          "kapitel_gesamt": BOOKS[b.buch_index].chapters, "seite": b.seite, "erkannt": b.erkannt}
                         for b in sorted(index.buchseiten, key=lambda x: x.buch_index)]}
@@ -62,7 +62,7 @@ def create_app(service: BibelService) -> FastAPI:
 
     @api.get("/index")
     def index():
-        return index_out(service.index(), service.hat_verse())
+        return index_out(service.index(), service.hat_verse(), service.quelle_name())
 
     @api.post("/hochladen", status_code=201)
     async def hochladen(name: str = Form(...), datei: UploadFile = None):
@@ -104,8 +104,18 @@ def create_app(service: BibelService) -> FastAPI:
         return service.wort(stelle)
 
     @api.get("/suche")
-    def suche(wort: str):
-        return service.suche(wort)
+    def suche(wort: str, limit: int | None = None):
+        # Immer die ganze Bibel (seit 2026-12-02 ohne Standardgrenze; vorher 20.000 Treffer, dann endete z. B.
+        # „e“ mitten im AT). `limit` nur, wenn ein Aufrufer bewusst weniger will.
+        return service.suche(wort, limit=max(1, limit) if limit else None)
+
+    @api.get("/pruefliste")
+    def pruefliste():
+        return service.pruefliste()
+
+    @api.get("/abdeckung")
+    def abdeckung():
+        return service.abdeckung()
 
     @api.post("/verweise", status_code=201)
     def verweis_anlegen(body: VerweisIn):

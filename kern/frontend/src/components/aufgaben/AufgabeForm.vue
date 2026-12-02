@@ -1,6 +1,7 @@
 <script setup>
 import { computed, inject, onMounted, ref, watch } from 'vue'
 import AppIcon from '../ui/AppIcon.vue'
+import { useBibeltext } from '../../composables/useBibeltext'
 import { AUFGABEN_ARTEN, artInfo } from '../../domain/status'
 
 // Ein Formular für alle Arten von Aufgaben – zum Anlegen (ohne `aufgabe`) und zum Bearbeiten (mit `aufgabe`).
@@ -11,7 +12,7 @@ const subjects = inject('subjects')
 const flash = inject('service')       // Karteikarten (Deck-ID = Fach-ID)
 const skripte = inject('skripte')
 const reading = inject('reading')    // Lesenachweis: Lese-Aufgaben legen ihr Pensum gleich mit an
-const bibel = inject('bibel')
+const bibeltext = useBibeltext()
 
 const a = props.aufgabe
 const art = ref(a?.art || 'allgemein')
@@ -59,7 +60,7 @@ const AT_ENDE = 39
 watch(art, async (neu) => {
   if (neu === 'lesen_pflicht' && !a && !formular.value) formular.value = 'standard'
   if (neu === 'lesen_skript') { try { alleDateien.value = await skripte.dateien(props.subjectId) } catch { alleDateien.value = [] } }
-  if (neu === 'lesen_bibel' && !bibelBuecher.value.length) { try { bibelBuecher.value = (await bibel.index()).buecher } catch { bibelBuecher.value = [] } }
+  if (neu === 'lesen_bibel' && !bibelBuecher.value.length) { try { bibelBuecher.value = await bibeltext.buecher() } catch { bibelBuecher.value = [] } }
 }, { immediate: true })
 watch(skriptDatei, async (id) => {
   const d = alleDateien.value.find((x) => x.id === id)

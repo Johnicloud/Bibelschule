@@ -9,6 +9,7 @@ from app.adapters.outbound.fraktur_ocr import OcrmypdfFrakturTexterkennung
 from app.adapters.outbound.json_repository import JsonIndexRepository, JsonVersRepository, JsonVerweisRepository
 from app.adapters.outbound.pdf_text import PypdfText
 from app.adapters.outbound.registration import register_with_kern
+from app.adapters.outbound.textdatei_quelle import TextdateiBibeltextQuelle
 from app.adapters.outbound.verse_extractor import PyMuPdfVerseExtractor
 from app.application.services import BibelService
 
@@ -22,8 +23,17 @@ index_repo = JsonIndexRepository(data_dir / "index.json")
 verse_repo = JsonVersRepository(data_dir / "verse.json")
 verweis_repo = JsonVerweisRepository(data_dir / "verweise.json")
 dateien = FileSystemDateiSpeicher(data_dir / "bibel.pdf")
+
+# Woher der Bibeltext kommt (Port BibeltextQuelle): "pdf" (Standard) = die aus der hinterlegten PDF gelesenen
+# Verse; "textdatei" = eine fertige Datei (Buch<TAB>Kapitel<TAB>Vers<TAB>Text), z. B. eine andere Übersetzung.
+# Alle Aufrufer (Oberfläche, schnelllesen, fragenki …) merken davon nichts, sie sprechen nur mit der API.
+if os.getenv("BIBELTEXT_QUELLE", "pdf") == "textdatei":
+    quelle = TextdateiBibeltextQuelle(Path(os.getenv("BIBELTEXT_DATEI") or data_dir / "bibeltext.tsv"),
+                                      os.getenv("BIBELTEXT_NAME") or "Textdatei")
+else:
+    quelle = verse_repo
 service = BibelService(index_repo, dateien, PypdfText(), verse_repo, PyMuPdfVerseExtractor(), verweis_repo,
-                       OcrmypdfFrakturTexterkennung())
+                       OcrmypdfFrakturTexterkennung(), quelle)
 app = create_app(service)
 
 if kern_url:

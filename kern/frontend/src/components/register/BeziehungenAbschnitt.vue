@@ -6,7 +6,7 @@ import { computed, inject, onMounted, ref, watch } from 'vue'
 import AppIcon from '../ui/AppIcon.vue'
 import PersonenAuswahl from './PersonenAuswahl.vue'
 import FamilienAnsicht from './FamilienAnsicht.vue'
-import BibelstelleDialog from '../bibel/BibelstelleDialog.vue'
+import { useBibeltext } from '../../composables/useBibeltext'
 import { beziehungsGruppen, beziehungsOptionen, familie } from '../../application/registerService'
 
 const props = defineProps({
@@ -33,7 +33,7 @@ const optionsGruppen = computed(() => {
   }
   return g
 })
-const bibelStelle = ref('')
+const { oeffneBibelstelle } = useBibeltext()
 
 async function laden() {
   laedt.value = true
@@ -150,7 +150,7 @@ const ausschliessen = computed(() => [props.person.id])
               <span v-if="g.titel === b.mehrzahl && b.rolle !== b.mehrzahl" class="ml-1 text-xs opacity-60">({{ b.rolle }})</span>
               <div v-if="b.stellen.length || b.notiz" class="flex flex-wrap gap-x-2 text-xs">
                 <button v-for="s in b.stellen" :key="s" type="button" class="text-teal-700 underline dark:text-teal-300"
-                  :title="`${s} lesen`" @click="bibelStelle = s">{{ s }}</button>
+                  :title="`${s} lesen`" @click="oeffneBibelstelle(s)">{{ s }}</button>
                 <span v-if="b.notiz" class="break-words opacity-70">{{ b.notiz }}</span>
               </div>
             </div>
@@ -222,6 +222,5 @@ const ausschliessen = computed(() => [props.person.id])
       </button>
       <p v-if="fehler" class="mt-2 text-sm text-rose-600 dark:text-rose-400" role="alert">{{ fehler }}</p>
     </template>
-    <BibelstelleDialog v-if="bibelStelle" :text="bibelStelle" @schliessen="bibelStelle = ''" />
   </section>
 </template>

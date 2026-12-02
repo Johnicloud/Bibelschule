@@ -40,6 +40,7 @@ der Kandidat direkt vor dieser Rücksetzung gewinnt). Ohne eine Überschrift unm
 bleibt die bekannte Lücke wie zuvor: der unnummerierte Vers 1 hängt am Ende des letzten Verses des vorigen
 Kapitels. Ergebnisse sind weiterhin ein Vorschlag zum Prüfen und Nachbessern (siehe Projektnotizen,
 Entscheidungen), keine redaktionell geprüfte Ausgabe."""
+import hashlib
 import re
 from dataclasses import dataclass
 
@@ -57,6 +58,7 @@ _VERSZAHL_MIN_ANTEIL = 0.80
 _VERSZAHL_MAX_ANTEIL = 0.97
 _KOERPER_MIN_ANTEIL = 0.97       # ab hier gilt eine Spanne als normal großer Fließtext
 _TITEL_ANTEIL = 1.2             # Spannen über 120 % der Fließtextgröße sind ein Buchtitel, kein Verstext
+_BUCHTITEL_ANTEIL = 1.4         # ab 140 % und fett: der Titel am Anfang eines Buches (Buchgrenze)
 _UNPLAUSIBLER_SPRUNG = 15       # z. B. "782 Jahre" in einem Stammbaum-Kapitel – keine echte Versgrenze
 
 
@@ -97,10 +99,23 @@ class _Zeile:
     text: str
     vers_marken: list[tuple[int, int]]   # (Stelle INNERHALB von text, Zahl)
     nur_kursiv: bool
+    kapitel_anfang: bool = False         # links daneben steht die große Kapitelzahl (Grafik), siehe `_kapitelzahlen`
+    psalm_nummer: int | None = None      # Zeile ist die Psalm-Überschrift „Psalm 23“
+    abgesetzt: bool = False              # deutlich mehr Abstand nach oben als zwischen zwei Fließtextzeilen
+    buchtitel: bool = False              # „Das Evangelium nach Johannes“ (sehr groß, fett): Grenze zwischen Büchern
 
     @property
     def leer(self) -> bool:
         return not self.text.strip()
+
+
+@dataclass
+class Buchtext:
+    """Ergebnis für ein Buch: die Verse samt Abschnitts-Überschrift und Parallelstellen (falls der Druck vor
+    diesem Vers eine hat) und Hinweise für die Prüfliste (Kapitelgrenzen, die nur unsicher erkannt wurden)."""
+    verse: list[tuple[int, int, str]]
+    abschnitte: dict[tuple[int, int], tuple[str | None, list[str]]]
+    hinweise: list[str]
 
 
 _VERS_ZEILENANFANG = re.compile(r"^(\d{1,3})\s+(?=[A-ZÄÖÜ„\"\[])")
@@ -145,12 +160,16 @@ def _koerpergroesse(spans: list[dict]) -> float:
     return max(gewicht, key=gewicht.get) if gewicht else 8.0
 
 
-def _zeile_aus_spans(spans: list[dict], koerpergroesse: float) -> _Zeile | None:
+def _zeile_aus_spans(spans: list[dict], koerpergroesse: float, regel_erlaubt: bool = True) -> _Zeile | None:
     """Baut eine Zeile aus ihren Spans: Fußnotenzeichen/-text (deutlich kleinere Schrift) fallen weg, eine
     Verszahl (etwas kleinere, FETTE Schrift) wird als Marke gemerkt statt in den sichtbaren Text übernommen."""
     zeile_hat_koerpertext = any(
         _KOERPER_MIN_ANTEIL <= (s["size"] / koerpergroesse if koerpergroesse else 1) <= _TITEL_ANTEIL
         for s in spans if s["text"].strip())
+
+    if any(s["text"].strip() and koerpergroesse and s["size"] / koerpergroesse >= _BUCHTITEL_ANTEIL
+           and _ist_fett(s["font"]) for s in spans):
+        return _Zeile(text="", vers_marken=[], nur_kursiv=False, buchtitel=True)
 
     stuecke: list[str] = []
     marken: list[tuple[int, int]] = []
@@ -159,6 +178,8 @@ def _zeile_aus_spans(spans: list[dict], koerpergroesse: float) -> _Zeile | None:
     irgendwas_gesehen = False
     for span in spans:
         text = span["text"]
+        # Nach einer Ligatur steht in der PDF oft ein Leerzeichen mitten im Wort („Pﬁ ngsten“, „umﬂ ießt“).
+        text = re.sub(r"([\ufb00-\ufb04]) (?=[a-zäöüß])", r"\1", text)
         for zeichen, ersatz in _LIGATUREN.items():
             text = text.replace(zeichen, ersatz)
         if not text.strip():
@@ -179,7 +200,11 @@ def _zeile_aus_spans(spans: list[dict], koerpergroesse: float) -> _Zeile | None:
         if _VERSZAHL_MIN_ANTEIL <= anteil <= _VERSZAHL_MAX_ANTEIL and _ist_fett(span["font"]):
             zahl_text = re.sub(r"\D", "", text)
             if zahl_text:
-                marken.append((pos, int(zahl_text)))
+                if marken and marken[-1][0] == pos:
+                    # Eine Verszahl in zwei Spans („1“ + „6“ = 16, z. B. Ps 104,16), dazwischen kein Text.
+                    marken[-1] = (pos, int(f"{marken[-1][1]}{zahl_text}"))
+                else:
+                    marken.append((pos, int(zahl_text)))
             continue
         if not _ist_kursiv(span["font"]):
             alles_kursiv = False
@@ -188,42 +213,164 @@ def _zeile_aus_spans(spans: list[dict], koerpergroesse: float) -> _Zeile | None:
     if not irgendwas_gesehen:
         return None
     text = "".join(stuecke)
-    if not marken:
+    if not marken and regel_erlaubt:
         text, marken = _regelbasierte_marken(text)
     return _Zeile(text=text, vers_marken=marken, nur_kursiv=alles_kursiv)
 
 
+_KAPITELZAHL_HOEHE = (12.0, 20.0)   # die große Kapitelzahl ist eine gefüllte Grafik, ~15 pt hoch (2 Zeilen)
+_KAPITELZAHL_BREITE = (3.0, 45.0)   # eine bis drei Ziffern
+_PSALM = re.compile(r"^\s*Psalm\s+(\d{1,3})\s*$")
+_ABSATZ_LUECKE = 3.0                # pt mehr Abstand nach oben als normal = abgesetzte Zeile (Überschrift)
+
+
+def _kapitelzahlen(page) -> list:
+    """Die großen Kapitelzahlen am Kapitelanfang. Die Schlachter-PDF setzt sie nicht als Text, sondern als
+    gefüllte Grafik (Umrisse der Ziffern, schwarz bzw. fast schwarz, etwa zwei Zeilen hoch) links vom ersten
+    Wort von Vers 1. Die Ziffer selbst ist so nicht lesbar, ihre LAGE aber schon: die Zeile rechts daneben
+    beginnt mit Vers 1."""
+    rechtecke = []
+    try:
+        zeichnungen = page.get_drawings()
+    except Exception:   # pragma: no cover – kaputte Grafik auf einer Seite darf das Einlesen nicht stoppen
+        return []
+    for z in zeichnungen:
+        farbe = z.get("fill")
+        r = z.get("rect")
+        if not farbe or r is None or max(farbe) > 0.3 or r.y0 < _KOPF_Y:
+            continue
+        if _KAPITELZAHL_HOEHE[0] <= r.height <= _KAPITELZAHL_HOEHE[1] and \
+                _KAPITELZAHL_BREITE[0] <= r.width <= _KAPITELZAHL_BREITE[1]:
+            rechtecke.append(r)
+    return rechtecke
+
+
 def _seite_lesen(page) -> list[_Zeile]:
-    """Die Körper-Zeilen dieser Seite – die obere Kopfzeile (Seitenzahl, Buch/Kapitel-Angabe) ausgeschlossen."""
+    """Die Körper-Zeilen dieser Seite – die obere Kopfzeile (Seitenzahl, Buch/Kapitel-Angabe) ausgeschlossen.
+    Jede Zeile weiß außerdem, ob links neben ihr eine große Kapitelzahl steht (`kapitel_anfang`), ob sie eine
+    Psalm-Überschrift ist und ob sie vom Text darüber abgesetzt ist (Zwischenüberschrift)."""
     d = page.get_text("dict")
     alle_spans = [sp for b in d["blocks"] for l in b.get("lines", []) for sp in l["spans"]]
     koerpergroesse = _koerpergroesse(alle_spans)
+    kapitelzahlen = _kapitelzahlen(page)
+    vergeben: set[int] = set()
+    # Die alte Textregel für Verszahlen nur, wenn die Seite gar keine fetten Verszahlen hat (OCR-Text). Sonst
+    # machte sie aus „12 Wasserquellen“ am Zeilenanfang eine Verszahl (2Mo 15,27 -> falsches Kapitel).
+    hat_fette_marken = any(
+        _ist_fett(sp["font"]) and re.fullmatch(r"\s*\d{1,3}\s*", sp["text"] or "")
+        and _VERSZAHL_MIN_ANTEIL <= sp["size"] / koerpergroesse <= _VERSZAHL_MAX_ANTEIL
+        for sp in alle_spans if koerpergroesse)
 
-    zeilen: list[_Zeile] = []
+    roh: list[tuple[_Zeile, tuple]] = []
+    titel_y: float | None = None
     for block in d["blocks"]:
         for line in block.get("lines", []):
             spans = line["spans"]
             if not spans or line["bbox"][1] < _KOPF_Y:
                 continue
-            zeile = _zeile_aus_spans(spans, koerpergroesse)
-            if zeile is not None:
-                zeilen.append(zeile)
+            zeile = _zeile_aus_spans(spans, koerpergroesse, regel_erlaubt=not hat_fette_marken)
+            if zeile is None:
+                continue
+            if zeile.buchtitel:
+                titel_y = line["bbox"][1] if titel_y is None else min(titel_y, line["bbox"][1])
+                continue
+            roh.append((zeile, line["bbox"]))
+    # Lesereihenfolge: linke Spalte von oben nach unten, dann rechte. Die PDF liefert die Spalten manchmal
+    # vertauscht (z. B. die erste Seite von Jesaja: rechte Spalte zuerst).
+    mitte = page.rect.width / 2
+    roh.sort(key=lambda zb: (0 if zb[1][0] < mitte - 10 else 1, round(zb[1][1], 1), zb[1][0]))
+
+    zeilen: list[_Zeile] = []
+    hoehen: list[float] = []
+    vorige_bbox = None
+    for zeile, bbox in roh:
+        x0, y0, _x1, _y1 = bbox
+        if vorige_bbox is None or abs(x0 - vorige_bbox[0]) > 60 or y0 < vorige_bbox[1]:
+            zeile.abgesetzt = True   # Anfang einer Spalte: gilt wie abgesetzt (oben steht nichts)
+        else:
+            zeile.abgesetzt = (y0 - vorige_bbox[3]) > _ABSATZ_LUECKE
+        vorige_bbox = bbox
+        for i, r in enumerate(kapitelzahlen):
+            if i in vergeben:
+                continue
+            # Erste Zeile rechts neben der Grafik: beginnt kurz hinter ihr, oben etwa bündig.
+            if r.x1 - 2 <= x0 <= r.x1 + 14 and r.y0 - 5 <= y0 <= r.y0 + 6:
+                zeile.kapitel_anfang = True
+                vergeben.add(i)
+                break
+        treffer = _PSALM.match(zeile.text) if zeile.nur_kursiv and not zeile.vers_marken else None
+        if treffer:
+            zeile.psalm_nummer = int(treffer.group(1))
+        zeilen.append(zeile)
+        hoehen.append(y0)
+    if titel_y is not None:
+        # Der Buchtitel steht in der Lesereihenfolge der PDF oft erst am Seitenende. Er gehört aber dorthin, wo
+        # er gedruckt ist: Text darüber ist das Ende des vorigen Buches, Text darunter der Anfang dieses Buches.
+        oben = [z for z, y in zip(zeilen, hoehen) if y < titel_y]
+        unten = [z for z, y in zip(zeilen, hoehen) if y >= titel_y]
+        zeilen = oben + [_Zeile(text="", vers_marken=[], nur_kursiv=False, buchtitel=True)] + unten
     return zeilen
 
 
-def _buchtext_bauen(seiten_zeilen: list[list[_Zeile]]) -> tuple[str, list[tuple[int, int]], list[int]]:
-    """Baut den Fließtext eines Buches über alle seine Seiten, dazu die Verszahl-Marken (Stelle, Zahl) und
-    die Stellen aller verworfenen Zwischenüberschriften (Kandidaten für eine genaue Kapitelgrenze, siehe
-    Modul-Docstring und `_verse_aus_marken`)."""
+@dataclass
+class _Rohtext:
+    text: str
+    marken: list[tuple[int, int]]                       # (Stelle, Verszahl)
+    ueberschriften: list[int]                           # Stellen verworfener Zwischenüberschriften
+    kapitelanfaenge: list[tuple[int, int | None]]       # (Stelle, Kapitelnummer falls bekannt, z. B. Psalm)
+    abschnitte: list[tuple[int, str | None, list[str]]]  # (Stelle, Überschrift, Parallelstellen)
+
+
+def _parallelstellen(zeile: str) -> list[str]:
+    """„Mt 21,12; Joh 2,13-16“ -> ["Mt 21,12", "Joh 2,13-16"]; ein Stück ohne Buch (z. B. „6,44“ nach „Joh
+    17,6“) bekommt das Buch davor, damit jede Stelle für sich nachschlagbar ist."""
+    ergebnis: list[str] = []
+    buch = None
+    for teil in (t.strip() for t in zeile.split(";")):
+        if not teil:
+            continue
+        treffer = _QUERVERWEIS_TEIL.match(teil)
+        if treffer and find_book(treffer.group(1)) is not None:
+            buch = treffer.group(1).strip()
+            ergebnis.append(teil)
+        elif buch and _QUERVERWEIS_FORTSETZUNG.match(teil):
+            ergebnis.append(f"{buch} {teil}")
+    return ergebnis
+
+
+def _buchtext_bauen(seiten_zeilen: list[list[_Zeile]]) -> _Rohtext:
+    """Baut den Fließtext eines Buches über alle seine Seiten, dazu die Verszahl-Marken (Stelle, Zahl), die
+    sicheren Kapitelanfänge (große Kapitelzahl bzw. „Psalm N“), die Stellen aller verworfenen Zwischenüber-
+    schriften (Rückfall-Kandidaten für eine Kapitelgrenze, siehe `_verse_bauen`) und die Abschnitte
+    (Überschrift + Parallelstellen) – diese gehören zum Vers, der direkt danach beginnt."""
     stuecke: list[str] = []
     marken: list[tuple[int, int]] = []
     ueberschriften: list[int] = []
+    kapitelanfaenge: list[tuple[int, int | None]] = []
+    abschnitte: list[tuple[int, str | None, list[str]]] = []
     pos = 0
+    titel_gesehen = False
     for zeilen in seiten_zeilen:
         i = 0
         while i < len(zeilen):
             zeile = zeilen[i]
+            if zeile.buchtitel:
+                if titel_gesehen and pos > 0:
+                    # Der Titel des NÄCHSTEN Buches: hier endet dieses Buch (auch wenn der Seitenindex das
+                    # nächste Buch eine Seite zu spät beginnen lässt).
+                    return _Rohtext("".join(stuecke), marken, ueberschriften, kapitelanfaenge, abschnitte)
+                # Titel dieses Buches: was davor steht, ist das Ende des vorigen Buches (Seitenindex eine Seite
+                # zu früh) – weg damit.
+                stuecke, marken, ueberschriften, kapitelanfaenge, abschnitte = [], [], [], [], []
+                pos = 0
+                titel_gesehen = True
+                i += 1
+                continue
             if zeile.leer:
+                i += 1
+                continue
+            if zeile.psalm_nummer is not None:
+                kapitelanfaenge.append((pos + (1 if stuecke else 0), zeile.psalm_nummer))
                 i += 1
                 continue
             ist_ueberschrift = zeile.nur_kursiv and not zeile.vers_marken
@@ -232,88 +379,198 @@ def _buchtext_bauen(seiten_zeilen: list[list[_Zeile]]) -> tuple[str, list[tuple[
                 # Überschrift, z. B. "Jesus und Nikodemus." + "Die Notwendigkeit der Wiedergeburt") – jede
                 # weitere, ebenfalls rein kursive Zeile gehört noch dazu.
                 ende = i + 1
-                while ende < len(zeilen) and zeilen[ende].nur_kursiv and not zeilen[ende].vers_marken:
+                while (ende < len(zeilen) and zeilen[ende].nur_kursiv and not zeilen[ende].vers_marken
+                       and zeilen[ende].psalm_nummer is None):
                     ende += 1
+                titel = " ".join(z.text.strip() for z in zeilen[i:ende])
                 bibelstellenzeile = zeilen[ende] if ende < len(zeilen) else None
                 if (bibelstellenzeile is not None and not bibelstellenzeile.vers_marken
                         and _ist_querverweis_zeile(bibelstellenzeile.text)):
                     # Die ganze Überschrift + die Bibelstellen-Zeile darunter verwerfen (kein Verstext), die
                     # Stelle davor als Kandidat merken – ob daraus wirklich eine Kapitelgrenze wird, entscheidet
-                    # erst `_verse_aus_marken` anhand der nächsten Verszahl.
+                    # erst `_verse_bauen` anhand der nächsten Verszahl.
                     ueberschriften.append(pos)
+                    abschnitte.append((pos, titel, _parallelstellen(bibelstellenzeile.text)))
                     i = ende + 1
                     continue
+                naechste = zeilen[ende] if ende < len(zeilen) else None
+                if zeile.abgesetzt and naechste is not None and (naechste.abgesetzt or naechste.kapitel_anfang
+                                                                 or naechste.vers_marken):
+                    # Überschrift ohne Bibelstellen: abgesetzt vom Text darüber, und danach beginnt etwas Neues
+                    # (Vers, Kapitel oder wieder abgesetzt). Eine kursive Psalm-Angabe wie „Ein Psalm Davids.“
+                    # steht dagegen direkt unter Vers 1 (nicht abgesetzt) und bleibt Verstext.
+                    ueberschriften.append(pos)
+                    abschnitte.append((pos, titel, []))
+                    i = ende
+                    continue
             if not zeile.vers_marken and _ist_querverweis_zeile(zeile.text):
+                abschnitte.append((pos, None, _parallelstellen(zeile.text)))
                 i += 1
                 continue
-            if stuecke and stuecke[-1].endswith("-") and zeile.text[:1].islower():
+            if (stuecke and not zeile.kapitel_anfang and stuecke[-1].endswith("-")
+                    and zeile.text[:1].islower()):
                 stuecke[-1] = stuecke[-1][:-1]
                 pos -= 1
                 trenner = ""
             else:
                 trenner = " " if stuecke else ""
+            if zeile.kapitel_anfang:
+                kapitelanfaenge.append((pos + len(trenner), None))
             if zeile.vers_marken:
                 marken.extend((pos + len(trenner) + stelle, zahl) for stelle, zahl in zeile.vers_marken)
             stueck = trenner + zeile.text
             stuecke.append(stueck)
             pos += len(stueck)
             i += 1
-    return "".join(stuecke), marken, ueberschriften
+    return _Rohtext("".join(stuecke), marken, ueberschriften, kapitelanfaenge, abschnitte)
 
 
 def _verse_aus_marken(text: str, marken: list[tuple[int, int]], ueberschriften: list[int]) -> list[tuple[int, int, str]]:
-    """[(kapitel, vers, text), ...] – siehe Modul-Docstring für die verbleibende Lücke bei Vers 1."""
-    ueberschriften = sorted(ueberschriften)
-    ergebnisse = []
+    """Alte Schnittstelle (nur Verszahlen und Überschriften, keine Kapitelzahlen) – für Tests und Aufrufer,
+    die nur das brauchen."""
+    return _verse_bauen(_Rohtext(text, marken, ueberschriften, [], []))[0]
+
+
+def _verse_bauen(roh: _Rohtext) -> tuple[list[tuple[int, int, str]], list[str]]:
+    """[(kapitel, vers, text), ...] und Hinweise für die Prüfliste.
+
+    Kapitelgrenzen, in dieser Reihenfolge:
+    1. Sicher: die große Kapitelzahl (bzw. „Psalm N“) – Vers 1 beginnt GENAU dort. Sie zählt nur, wenn die
+       nächste Verszahl danach 1 oder 2 ist oder zurückspringt (sonst war es keine Kapitelzahl, sondern eine
+       andere Grafik, z. B. eine Zierlinie).
+       Text vor dem allerersten Kapitelanfang eines Buches (Einleitung, Teil-Überschriften) fällt weg.
+    2. Rückfall: die Verszahl springt zurück, ohne dass eine Kapitelzahl erkannt wurde. Dann trennt die letzte
+       verworfene Zwischenüberschrift davor Vers 1 vom vorigen Kapitel; gibt es keine, hängt Vers 1 am letzten
+       Vers des vorigen Kapitels (Hinweis für die Prüfliste, die Gegenprüfung im Dienst trennt ihn ggf.)."""
+    text, ueberschriften = roh.text, sorted(roh.ueberschriften)
+    ereignisse = sorted([(p, 0, n) for p, n in roh.kapitelanfaenge] + [(p, 1, n) for p, n in roh.marken])
+    hinweise: list[str] = []
+    ergebnisse: list[tuple[int, int, str]] = []
+
+    def ausgeben(kapitel: int, vers: int, stueck: str) -> None:
+        stueck = stueck.strip()
+        if not stueck:
+            return
+        if ergebnisse and ergebnisse[-1][:2] == (kapitel, vers):
+            k, v, t = ergebnisse[-1]
+            ergebnisse[-1] = (k, v, f"{t} {stueck}")
+        else:
+            ergebnisse.append((kapitel, vers, stueck))
+
     kapitel = 1
-    letzte_nummer = 1   # Vers 1 ist nie selbst nummeriert
+    letzte_nummer = 1   # Vers 1 ist (außer in den Psalmen) nie selbst nummeriert
     start = 0
-    for stelle, nummer in sorted(marken):
+    begonnen = False    # schon ein Kapitelanfang oder eine Verszahl gesehen?
+    for i, (stelle, art, nummer) in enumerate(ereignisse):
+        if art == 0:   # Kapitelanfang
+            naechste = next((n for _p, a, n in ereignisse[i + 1:] if a == 1), None)
+            if naechste is not None and naechste > 2 and naechste >= letzte_nummer and nummer is None:
+                hinweise.append(f"Kapitelzahl-Grafik ohne Vers 1/2 danach übergangen (nach {kapitel},{letzte_nummer})")
+                continue
+            if begonnen:
+                ausgeben(kapitel, letzte_nummer, text[start:stelle])
+                kapitel = nummer if nummer is not None else kapitel + 1
+            else:
+                kapitel = nummer if nummer is not None else 1
+            begonnen = True
+            letzte_nummer = 1
+            start = stelle
+            continue
         ist_sprung = nummer >= letzte_nummer and nummer > letzte_nummer + _UNPLAUSIBLER_SPRUNG
         if ist_sprung:
             continue   # keine Versgrenze, sondern z. B. eine Jahreszahl mitten im Vers – Text läuft weiter
+        if nummer < letzte_nummer and nummer > 2 and roh.kapitelanfaenge:
+            # Ein Kapitel beginnt mit Vers 2 als erster Zahl. Springt die Zahl auf 3 oder mehr zurück, obwohl das
+            # Buch Kapitelzahlen hat, ist es keine Kapitelgrenze (z. B. eine fett gedruckte Zahl in einer Liste).
+            hinweise.append(f"Verszahl {nummer} nach {kapitel},{letzte_nummer} übergangen (kein Kapitelanfang)")
+            continue
         if nummer < letzte_nummer:
-            # Neues Kapitel hat begonnen. Gab es seit Beginn des laufenden Verses eine verworfene Zwischen-
-            # überschrift, trennt GENAU sie den unnummerierten Vers 1 vom letzten Vers des alten Kapitels
-            # (die ihr am nächsten liegende, falls mehrere – eine frühere gehört zu einem Abschnitt MITTEN
-            # im alten Kapitel, siehe Modul-Docstring); ohne eine bleibt die bekannte Lücke.
+            # Neues Kapitel ohne erkannte Kapitelzahl (Rückfall, siehe Docstring).
             kandidat = next((u for u in reversed(ueberschriften) if start <= u <= stelle), None)
             if kandidat is not None:
-                stueck = text[start:kandidat].strip()
-                if stueck:
-                    ergebnisse.append((kapitel, letzte_nummer, stueck))
+                ausgeben(kapitel, letzte_nummer, text[start:kandidat])
                 kapitel += 1
-                stueck = text[kandidat:stelle].strip()
-                if stueck:
-                    ergebnisse.append((kapitel, 1, stueck))
-                letzte_nummer = nummer
-                start = stelle
-                continue
-            stueck = text[start:stelle].strip()
-            if stueck:
-                ergebnisse.append((kapitel, letzte_nummer, stueck))
-            kapitel += 1
+                ausgeben(kapitel, 1, text[kandidat:stelle])
+            else:
+                ausgeben(kapitel, letzte_nummer, text[start:stelle])
+                kapitel += 1
+                hinweise.append(f"Kapitel {kapitel}: kein Kapitelanfang erkannt, Vers 1 hängt an {kapitel - 1},{letzte_nummer}")
             letzte_nummer = nummer
             start = stelle
+            begonnen = True
             continue
-        stueck = text[start:stelle].strip()
-        if stueck:
-            ergebnisse.append((kapitel, letzte_nummer, stueck))
+        ausgeben(kapitel, letzte_nummer, text[start:stelle])
         letzte_nummer = nummer
         start = stelle
-    rest = text[start:].strip()
-    if rest:
-        ergebnisse.append((kapitel, letzte_nummer, rest))
-    return ergebnisse
+        begonnen = True
+    ausgeben(kapitel, letzte_nummer, text[start:])
+    return ergebnisse, hinweise
+
+
+def _abschnitte_zuordnen(roh: _Rohtext, verse_mit_start: list[tuple[int, int, int]]) -> dict:
+    """Ordnet jeden Abschnitt (Überschrift/Parallelstellen) dem ersten Vers zu, der an oder nach ihm beginnt."""
+    ergebnis: dict[tuple[int, int], tuple[str | None, list[str]]] = {}
+    for stelle, titel, stellen in roh.abschnitte:
+        ziel = next(((k, v) for s, k, v in verse_mit_start if s >= stelle), None)
+        if ziel is None:
+            continue
+        alt_titel, alt_stellen = ergebnis.get(ziel, (None, []))
+        ergebnis[ziel] = (alt_titel or titel, alt_stellen + stellen)
+    return ergebnis
+
+
+def _seitenkennung(page) -> str:
+    """Inhalt einer Seite ohne Kopfzeile – gleiche Kennung heißt: die Seite steht doppelt in der PDF."""
+    teile = []
+    for block in page.get_text("dict")["blocks"]:
+        for line in block.get("lines", []):
+            if line["bbox"][1] >= _KOPF_Y:
+                teile.append("".join(sp["text"] for sp in line["spans"]))
+    return hashlib.md5("\n".join(teile).encode("utf-8")).hexdigest()
 
 
 class PyMuPdfVerseExtractor(VerseExtractor):
-    def buch_verse(self, pdf_bytes: bytes, von_seite: int, bis_seite: int | None) -> list[tuple[int, int, str]]:
+    def __init__(self):
+        self._doppelte: tuple[str, set[int]] | None = None   # (Kennung der PDF, doppelte Seiten 0-basiert)
+
+    def _doppelte_seiten(self, dokument, pdf_bytes: bytes) -> set[int]:
+        """Seiten, die schon einmal (früher) in der Datei stehen. Die hinterlegte Schlachter-PDF hat 21 solche
+        Seiten (2. Korinther einmal ganz doppelt, Teile von Philipper bis 1. Thessalonicher) – ohne diese
+        Prüfung landete z. B. der 2. Korinther noch einmal im Galaterbrief."""
+        kennung = hashlib.md5(pdf_bytes).hexdigest()
+        if self._doppelte is not None and self._doppelte[0] == kennung:
+            return self._doppelte[1]
+        gesehen: set[str] = set()
+        doppelt: set[int] = set()
+        for i in range(len(dokument)):
+            h = _seitenkennung(dokument[i])
+            if h in gesehen:
+                doppelt.add(i)
+            gesehen.add(h)
+        self._doppelte = (kennung, doppelt)
+        return doppelt
+
+    def buch_lesen(self, pdf_bytes: bytes, von_seite: int, bis_seite: int | None) -> Buchtext:
         """`von_seite`/`bis_seite` sind 1-basierte PDF-Seiten (bis_seite inklusive, None = bis zum Ende)."""
         dokument = pymupdf.open(stream=pdf_bytes, filetype="pdf")
         ende = bis_seite if bis_seite is not None else len(dokument)
-        seiten_zeilen = [_seite_lesen(dokument[i]) for i in range(von_seite - 1, min(ende, len(dokument)))]
-        text, marken, ueberschriften = _buchtext_bauen(seiten_zeilen)
-        verse = _verse_aus_marken(text, marken, ueberschriften)
+        doppelt = self._doppelte_seiten(dokument, pdf_bytes)
+        seiten = [i for i in range(von_seite - 1, min(ende, len(dokument))) if i not in doppelt]
+        roh = _buchtext_bauen([_seite_lesen(dokument[i]) for i in seiten])
+        verse, hinweise = _verse_bauen(roh)
+        # Startstellen der Verse für die Zuordnung der Abschnitte: über die Ereignisse nachrechnen ist
+        # aufwendig; der Text eines Verses steht genau einmal im Buchtext, also reicht die Suche ab der
+        # letzten Fundstelle.
+        starts: list[tuple[int, int, int]] = []
+        ab = 0
+        for k, v, t in verse:
+            fund = roh.text.find(t[:40], ab)
+            if fund >= 0:
+                starts.append((fund, k, v))
+                ab = fund + 1
+        abschnitte = _abschnitte_zuordnen(roh, starts)
         # Ein übersprungenes Fußnotenzeichen lässt manchmal zwei Leerzeichen stehen (eins davor, eins danach).
-        return [(k, v, re.sub(r" {2,}", " ", t)) for k, v, t in verse]
+        return Buchtext([(k, v, re.sub(r" {2,}", " ", t)) for k, v, t in verse], abschnitte, hinweise)
+
+    def buch_verse(self, pdf_bytes: bytes, von_seite: int, bis_seite: int | None) -> list[tuple[int, int, str]]:
+        return self.buch_lesen(pdf_bytes, von_seite, bis_seite).verse

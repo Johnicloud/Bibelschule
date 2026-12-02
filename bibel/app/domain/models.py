@@ -70,6 +70,8 @@ class Vers:
     vers: int
     text: str
     id: str = ""
+    ueberschrift: str | None = None                            # Abschnitts-Überschrift direkt vor diesem Vers
+    parallelstellen: list[str] = field(default_factory=list)   # z. B. ["Mt 21,12", "Joh 2,13-16"]
 
     def woerter(self) -> list[str]:
         return woerter(self.text)
