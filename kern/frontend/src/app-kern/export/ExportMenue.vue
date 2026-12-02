@@ -21,6 +21,10 @@ const props = defineProps({
   serverCsv: { type: Function, default: null },
   einheit: { type: Array, default: () => ['Eintrag', 'Einträge'] },
   nurSymbol: { type: Boolean, default: false },      // Knopf ohne Text (enge Leisten, z. B. ListenKopf kompakt)
+  // Optional: im Menü „gruppieren“ an-/abwählbar, gilt für Drucken, PDF, Text und Kopieren (CSV bleibt flach,
+  // dort gehört die Gruppe als eigene Spalte hinein). { option: 'Nach Kategorie gruppieren', titel: (zeile) => 'Orte',
+  // rang: (zeile) => 1 (optional, Reihenfolge der Gruppen; ohne rang bleibt die Reihenfolge der Zeilen), standard: true }
+  gruppen: { type: Object, default: null },
 })
 
 const offen = ref(false)
@@ -39,6 +43,19 @@ const gewaehlt = (s) => auswahl.value[s.key] ?? standardAuswahl([s])[s.key]
 function umschalten(s) { auswahl.value = { ...auswahl.value, [s.key]: !gewaehlt(s) } }
 const aktive = computed(() => aktiveSpalten(props.spalten, Object.fromEntries(optionale.value.map((s) => [s.key, gewaehlt(s)]))))
 
+const gruppiertGemerkt = props.merkSchluessel
+  ? useMerker(`${props.merkSchluessel}.gruppiert`, null, (w) => typeof w === 'boolean')
+  : ref(null)
+const gruppiert = computed({
+  get: () => !!props.gruppen && (gruppiertGemerkt.value ?? props.gruppen.standard !== false),
+  set: (w) => { gruppiertGemerkt.value = w },
+})
+// Beim Gruppieren stabil nach `rang` sortieren, damit jede Gruppe nur einmal vorkommt.
+const exportZeilen = computed(() => {
+  if (!gruppiert.value || !props.gruppen.rang) return props.zeilen
+  return props.zeilen.map((z, i) => [z, i]).sort((a, b) => props.gruppen.rang(a[0]) - props.gruppen.rang(b[0]) || a[1] - b[1]).map(([z]) => z)
+})
+
 const anzahlText = computed(() => `${props.zeilen.length} ${props.zeilen.length === 1 ? props.einheit[0] : props.einheit[1]}`)
 // „mit Bibelstellen“ / „ohne Bibelstellen“ – steht im Druck unter dem Titel
 // Felder, die von sich aus aus sind (standard: false), werden nur genannt, wenn man sie dazunimmt.
@@ -47,7 +64,7 @@ const felderText = computed(() => optionale.value
   .map((s) => `${gewaehlt(s) ? 'mit' : 'ohne'} ${s.option || s.titel}`).join(', '))
 const unterzeile = computed(() => [props.untertitel, `Stand ${deDatum()}`, anzahlText.value, felderText.value].filter(Boolean).join(' · '))
 const name = (endung) => dateiname({ app: props.app, liste: props.liste, endung })
-const kopf = computed(() => ({ titel: props.titel, untertitel: unterzeile.value }))
+const kopf = computed(() => ({ titel: props.titel, untertitel: unterzeile.value, gruppe: gruppiert.value ? props.gruppen.titel : null }))
 
 const EINTRAEGE = [
   { id: 'drucken', text: 'Drucken', hinweis: 'A4, nur die Liste', symbol: 'drucker' },
@@ -65,16 +82,16 @@ async function ausfuehren(id) {
   try {
     if (id === 'drucken' || id === 'pdf') {
       schliessen()
-      drucken(druckHtml(aktive.value, props.zeilen, kopf.value), { titel: name('pdf').replace(/\.pdf$/, '') })
+      drucken(druckHtml(aktive.value, exportZeilen.value, kopf.value), { titel: name('pdf').replace(/\.pdf$/, '') })
     } else if (id === 'csv') {
-      const inhalt = props.serverCsv ? await props.serverCsv(aktive.value.map((s) => s.key)) : alsCsv(aktive.value, props.zeilen)
+      const inhalt = props.serverCsv ? await props.serverCsv(aktive.value.map((s) => s.key)) : alsCsv(aktive.value, exportZeilen.value)
       herunterladen(inhalt, name('csv'), 'text/csv;charset=utf-8')
       schliessen()
     } else if (id === 'txt') {
-      herunterladen(alsText(aktive.value, props.zeilen, kopf.value), name('txt'), 'text/plain;charset=utf-8')
+      herunterladen(alsText(aktive.value, exportZeilen.value, kopf.value), name('txt'), 'text/plain;charset=utf-8')
       schliessen()
     } else if (id === 'kopieren') {
-      await kopieren(alsText(aktive.value, props.zeilen, kopf.value))
+      await kopieren(alsText(aktive.value, exportZeilen.value, kopf.value))
       meldung.value = `${anzahlText.value} kopiert.`
     }
   } catch (e) { fehler.value = e?.message || 'Export fehlgeschlagen.' }
@@ -127,12 +144,16 @@ onBeforeUnmount(schliessen)
           <span class="text-xs opacity-70">{{ anzahlText }}</span>
         </div>
 
-        <fieldset v-if="optionale.length" class="mb-2 rounded-xl bg-backdrop px-3 py-2">
+        <fieldset v-if="optionale.length || gruppen" class="mb-2 rounded-xl bg-backdrop px-3 py-2">
           <legend class="sr-only">Felder im Export</legend>
           <p class="mb-1 text-xs opacity-70">Mit im Export:</p>
           <label v-for="s in optionale" :key="s.key" class="flex min-h-[40px] cursor-pointer items-center gap-3 text-sm">
             <input type="checkbox" class="h-5 w-5 shrink-0 accent-[var(--color-primary)]" :checked="gewaehlt(s)" @change="umschalten(s)" />
             <span>{{ s.option || s.titel }}</span>
+          </label>
+          <label v-if="gruppen" class="flex min-h-[40px] cursor-pointer items-center gap-3 text-sm">
+            <input v-model="gruppiert" type="checkbox" class="h-5 w-5 shrink-0 accent-[var(--color-primary)]" />
+            <span>{{ gruppen.option || 'Gruppieren' }}</span>
           </label>
         </fieldset>
 

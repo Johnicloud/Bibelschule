@@ -51,6 +51,8 @@ const STIL = `
   #ak-druckbereich tr { break-inside: avoid; }
   #ak-druckbereich .ak-spalten { columns: 3; column-gap: 8mm; margin: 0; padding: 0; list-style: none; }
   #ak-druckbereich .ak-spalten li { break-inside: avoid; padding: 0.6mm 0; border-bottom: 0.3pt solid #ddd; }
+  #ak-druckbereich h2.ak-gruppe { font-size: 12pt; margin: 5mm 0 2mm; break-after: avoid; }
+  #ak-druckbereich h2.ak-gruppe small { font-weight: normal; font-size: 9pt; color: #555; }
 }`
 
 function bereich() {

@@ -55,11 +55,32 @@ export function alsCsv(spalten, zeilen) {
  * Lesbarer Text: Titel, Unterstrich, Leerzeile, dann je Zeile „Erstes Feld – weitere Felder“.
  * Leere Felder fallen weg, so wird „ohne Bibelstellen“ zur reinen Namensliste.
  */
-export function alsText(spalten, zeilen, { titel = '', untertitel = '' } = {}) {
+export function alsText(spalten, zeilen, { titel = '', untertitel = '', gruppe = null } = {}) {
   const kopf = titel ? [titel, '='.repeat(Math.min(titel.length, 60))] : []
   if (untertitel) kopf.push(untertitel)
-  const rumpf = tabelle(spalten, zeilen).map((z) => z.filter(Boolean).join(' – '))
+  const daten = tabelle(spalten, zeilen).map((z) => z.filter(Boolean).join(' – '))
+  const rumpf = []
+  for (const g of gruppieren(zeilen, gruppe)) {
+    if (g.titel !== null) rumpf.push(...(rumpf.length ? [''] : []), g.titel, '-'.repeat(Math.min(g.titel.length, 60)))
+    rumpf.push(...g.indizes.map((i) => daten[i]))
+  }
   return [...kopf, ...(kopf.length ? [''] : []), ...rumpf].join('\n') + '\n'
+}
+
+/**
+ * Gruppen für Druck und Text: `gruppe(zeile)` liefert den Gruppentitel. Aufeinanderfolgende Zeilen mit gleichem
+ * Titel bilden eine Gruppe (die App sortiert vorher in Gruppen-Reihenfolge). Ohne `gruppe` eine Gruppe ohne Titel.
+ */
+export function gruppieren(zeilen, gruppe = null) {
+  if (!gruppe) return [{ titel: null, indizes: zeilen.map((_, i) => i) }]
+  const liste = []
+  zeilen.forEach((z, i) => {
+    const t = String(gruppe(z) ?? '')
+    const letzte = liste[liste.length - 1]
+    if (letzte && letzte.titel === t) letzte.indizes.push(i)
+    else liste.push({ titel: t, indizes: [i] })
+  })
+  return liste
 }
 
 const UMLAUTE = { ä: 'ae', ö: 'oe', ü: 'ue', ß: 'ss', Ä: 'Ae', Ö: 'Oe', Ü: 'Ue' }
@@ -95,13 +116,15 @@ const esc = (t) => String(t).replace(/[&<>"']/g, (c) => ESC[c])
  * HTML der Druckansicht (wird in den Druckbereich gesetzt, siehe drucken.js).
  * Eine Spalte -> Namensliste in mehreren Spalten (spart Papier), sonst Tabelle mit wiederholtem Kopf.
  */
-export function druckHtml(spalten, zeilen, { titel = '', untertitel = '' } = {}) {
+export function druckHtml(spalten, zeilen, { titel = '', untertitel = '', gruppe = null } = {}) {
   const daten = tabelle(spalten, zeilen)
   const kopf = `<header>${titel ? `<h1>${esc(titel)}</h1>` : ''}${untertitel ? `<p>${esc(untertitel)}</p>` : ''}</header>`
+  const gruppen = gruppieren(zeilen, gruppe)
+  const ueberschrift = (g) => (g.titel !== null ? `<h2 class="ak-gruppe">${esc(g.titel)} <small>(${g.indizes.length})</small></h2>` : '')
   if (spalten.length === 1) {
-    return `${kopf}<ul class="ak-spalten">${daten.map(([t]) => `<li>${esc(t)}</li>`).join('')}</ul>`
+    return kopf + gruppen.map((g) => `${ueberschrift(g)}<ul class="ak-spalten">${g.indizes.map((i) => `<li>${esc(daten[i][0])}</li>`).join('')}</ul>`).join('')
   }
   const th = spalten.map((s) => `<th>${esc(s.titel)}</th>`).join('')
-  const tr = daten.map((z) => `<tr>${z.map((t) => `<td>${esc(t)}</td>`).join('')}</tr>`).join('')
-  return `${kopf}<table><thead><tr>${th}</tr></thead><tbody>${tr}</tbody></table>`
+  const tr = (i) => `<tr>${daten[i].map((t) => `<td>${esc(t)}</td>`).join('')}</tr>`
+  return kopf + gruppen.map((g) => `${ueberschrift(g)}<table><thead><tr>${th}</tr></thead><tbody>${g.indizes.map(tr).join('')}</tbody></table>`).join('')
 }

@@ -41,6 +41,7 @@ class GlossarEintrag:
     stellen: list[Stellenverweis] = field(default_factory=list)
     register_verweise: list[RegisterVerweis] = field(default_factory=list)
     id: str = field(default_factory=new_id)
+    kategorie: str = "begriff"   # Schlüssel aus app.domain.kategorien (person, ort, begriff oder eigene)
 
     @property
     def sort_key(self) -> str:

@@ -2,6 +2,7 @@
 import { computed, inject, onBeforeUnmount, onMounted, ref } from 'vue'
 import AppIcon from '../ui/AppIcon.vue'
 import { lexikonStelle } from '../../application/registerService'
+import { kategorieAusRegisterArt } from '../../application/lexikonKategorien'
 const auth = inject('auth')
 
 // Personen und Orte aus dem Register ins allgemeine Lexikon übernehmen. Gibt es den Begriff dort schon
@@ -72,16 +73,17 @@ async function ausfuehren() {
     if (p.ergebnis.startsWith('✓')) continue
     try {
       let id
-      let verknuepft = false
       if (p.wahl === 'merge') {
         const e = ziel(p)
         id = e.id
-        verknuepft = e.register_verweise.some((r) => r.eintrag_id === p.v.entry_id && r.register_id === p.v.register_id)
         await glossar.update(id, zusammengefuehrt(p))
       } else {
-        id = (await glossar.add({ wort: p.v.wort, transliteration: '', erklaerung: p.v.erklaerung, stellen: p.v.stellen })).id
+        id = (await glossar.add({ wort: p.v.wort, transliteration: '', erklaerung: p.v.erklaerung, stellen: p.v.stellen,
+          kategorie: kategorieAusRegisterArt(p.v.art) || undefined })).id
       }
-      if (!verknuepft) await glossar.registerVerweisHinzufuegen(id, p.v.subject_id, p.v.register_id, p.v.entry_id)
+      // Schon verknüpft ist kein Fehler (der Dienst legt keinen zweiten Verweis an). Die Herkunft setzt die
+      // Kategorie (Person/Ort), auch beim Zusammenführen in einen „Begriff“.
+      await glossar.registerVerweisHinzufuegen(id, p.v.subject_id, p.v.register_id, p.v.entry_id, p.v.art)
       p.ergebnis = p.wahl === 'merge' ? '✓ zusammengeführt' : '✓ neu angelegt'
     } catch (e) { p.ergebnis = `Fehler: ${e.message}` }
   }

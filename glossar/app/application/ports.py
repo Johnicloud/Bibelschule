@@ -1,6 +1,9 @@
 """Ports: so sieht die Anwendung ihre Umwelt."""
+from __future__ import annotations  # `list` als Methodenname verdeckt sonst den Typ in Annotationen (Python < 3.14)
+
 from abc import ABC, abstractmethod
 
+from app.domain.kategorien import Kategorie
 from app.domain.models import GlossarEintrag
 
 
@@ -29,3 +32,12 @@ class BibelVerweise(ABC):
 
     @abstractmethod
     def loeschen(self, verweis_id: str) -> None: ...
+
+
+class KategorienRepository(ABC):
+    """Ausgehender Port: eigene Kategorien (die festen stehen im Code, app.domain.kategorien.FESTE)."""
+    @abstractmethod
+    def list(self) -> list[Kategorie]: ...
+
+    @abstractmethod
+    def save_all(self, kategorien: list[Kategorie]) -> None: ...

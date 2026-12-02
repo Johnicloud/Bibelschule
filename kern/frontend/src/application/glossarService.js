@@ -6,8 +6,12 @@ export function createGlossarService(api) {
     add: (eintrag) => api.add(eintrag),
     update: (id, eintrag) => api.update(id, eintrag),
     remove: (id) => api.remove(id),
-    registerVerweisHinzufuegen: (eintragId, subjectId, registerId, registerEintragId) =>
-      api.registerVerweisHinzufuegen(eintragId, subjectId, registerId, registerEintragId),
+    registerVerweisHinzufuegen: (eintragId, subjectId, registerId, registerEintragId, art = '') =>
+      api.registerVerweisHinzufuegen(eintragId, subjectId, registerId, registerEintragId, art),
+    kategorieSetzen: (id, kategorie) => api.kategorieSetzen(id, kategorie),
+    kategorien: () => api.kategorien(),
+    kategorieAnlegen: (name, mehrzahl) => api.kategorieAnlegen(name, mehrzahl),
+    kategorieLoeschen: (schluessel) => api.kategorieLoeschen(schluessel),
     registerVerweisEntfernen: (eintragId, verweisId) => api.registerVerweisEntfernen(eintragId, verweisId),
   }
 }

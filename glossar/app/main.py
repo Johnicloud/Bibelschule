@@ -5,7 +5,7 @@ from pathlib import Path
 
 from app.adapters.inbound.api import create_app
 from app.adapters.outbound.bibel_client import HttpBibelVerweise, NullBibelVerweise
-from app.adapters.outbound.json_repository import JsonGlossarRepository
+from app.adapters.outbound.json_repository import JsonGlossarRepository, JsonKategorienRepository
 from app.adapters.outbound.registration import register_with_kern
 from app.application.services import GlossarService
 
@@ -18,7 +18,8 @@ own_url = os.getenv("SERVICE_URL") or f"http://{NAME}:8000"
 
 repo = JsonGlossarRepository(data_file)
 verweise = HttpBibelVerweise(bibel_url) if bibel_url else NullBibelVerweise()
-app = create_app(GlossarService(repo, verweise))
+kategorien = JsonKategorienRepository(data_file.with_name("kategorien.json"))
+app = create_app(GlossarService(repo, verweise, kategorien))
 
 if kern_url:
     threading.Thread(target=register_with_kern, args=(kern_url, NAME, own_url), daemon=True).start()
