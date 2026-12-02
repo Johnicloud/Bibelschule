@@ -29,10 +29,10 @@ def standard_vorlage() -> Vorlage:
         name="Lesenachweis Pflichtlektüre",
         dateiname="lesenachweis_pflichtlektuere.pdf",
         felder=[
-            # Linien hinter Fach/Name/Gemeinde reichen etwa bis x = 312
-            Feld(schluessel="fach", seite=0, x=168, y=555.9, breite=150),
-            Feld(schluessel="name", seite=0, x=168, y=512.9, breite=150),
-            Feld(schluessel="gemeinde", seite=0, x=168, y=483.9, breite=150),
+            # Linien hinter Fach/Name/Gemeinde reichen bis etwa x = 311 (Text ab 168, also 140 Punkte mit Rand)
+            Feld(schluessel="fach", seite=0, x=168, y=555.9, breite=140),
+            Feld(schluessel="name", seite=0, x=168, y=512.9, breite=140),
+            Feld(schluessel="gemeinde", seite=0, x=168, y=483.9, breite=140),
             *_buch_felder(),
         ],
     )
