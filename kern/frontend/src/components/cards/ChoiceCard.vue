@@ -1,5 +1,6 @@
 <script setup>
 import KindBadge from '../ui/KindBadge.vue'
+import KartenText from '../ui/KartenText.vue'
 
 const props = defineProps({ card: Object, picked: { type: Number, default: null } })
 defineEmits(['pick'])
@@ -22,7 +23,7 @@ function state(i) {
 <template>
   <div class="panel p-6 sm:p-8">
     <KindBadge :kind="card.kind" />
-    <p class="mt-4 text-2xl font-medium leading-snug">{{ card.front }}</p>
+    <KartenText class="mt-4 text-2xl font-medium leading-snug" :text="card.front" />
 
     <div class="mt-6 grid gap-3" :class="card.kind === 'truefalse' ? 'sm:grid-cols-2' : 'grid-cols-1'">
       <button v-for="(opt, i) in card.options" :key="i" type="button" :disabled="picked !== null"

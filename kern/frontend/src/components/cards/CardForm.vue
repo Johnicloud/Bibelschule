@@ -1,6 +1,8 @@
 <script setup>
-import { inject, ref } from 'vue'
+import { computed, inject, ref } from 'vue'
 import { KINDS } from '../../domain/kinds'
+import { hatListe } from '../../domain/kartentext'
+import KartenText from '../ui/KartenText.vue'
 
 // Ohne `card`: neue Karte anlegen. Mit `card`: diese Karte bearbeiten (Lernstufe und Fälligkeit bleiben erhalten).
 const props = defineProps({ deckId: String, card: Object, sets: { type: Array, default: () => [] }, vorgabeSet: String })
@@ -20,6 +22,8 @@ const setWahl = ref(startSet && !props.sets.includes(startSet) ? NEUES_SET : sta
 const neuesSet = ref(setWahl.value === NEUES_SET ? startSet : '')
 const setName = () => (setWahl.value === NEUES_SET ? neuesSet.value.trim() : setWahl.value)
 const error = ref('')
+// Vorschau nur, wenn Stichpunkte („- “, „1. “ …) im Text stehen – sonst sieht die Karte aus wie getippt
+const zeigeVorschau = computed(() => hatListe(front.value) || (kind.value === 'classic' && hatListe(back.value)))
 const busy = ref(false)
 
 function setKind(k) {
@@ -78,6 +82,15 @@ async function submit() {
 
     <textarea v-if="kind === 'classic'" v-model="back" class="input min-h-[84px]" rows="3"
       placeholder="Antwort" aria-label="Antwort"></textarea>
+
+    <div v-if="zeigeVorschau" class="rounded-xl bg-backdrop p-3 text-sm" aria-label="Vorschau">
+      <p class="mb-1 text-xs font-medium uppercase tracking-wide text-slate-500 dark:text-slate-400">Vorschau</p>
+      <KartenText class="font-medium" :text="front" />
+      <template v-if="kind === 'classic' && back.trim()">
+        <hr class="my-2 border-slate-200 dark:border-slate-700" />
+        <KartenText :text="back" />
+      </template>
+    </div>
 
     <fieldset v-else-if="kind === 'choice'" class="space-y-2">
       <legend class="mb-2 text-sm text-slate-500 dark:text-slate-400">Vier Antworten, markiere die richtige</legend>

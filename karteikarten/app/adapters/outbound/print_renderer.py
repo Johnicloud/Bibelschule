@@ -18,6 +18,7 @@ from reportlab.lib.utils import simpleSplit
 from reportlab.pdfgen import canvas
 
 from app.application.ports import PrintRenderer
+from app.domain.kartentext import zerlege_kartentext
 from app.domain.models import Card
 
 FORMATE = {
@@ -26,6 +27,7 @@ FORMATE = {
 }
 FONT, FONT_SIZE, PADDING = "Helvetica", 13, 10   # größere Schrift auf Wunsch – mehr Zeilenumbrüche sind in Ordnung
 NUMMER_FONT_SIZE = 8
+EINZUG = 16   # hängender Einzug für Aufzählungen (Platz für • bzw. „12.“)
 
 
 class ReportlabPrintRenderer(PrintRenderer):
@@ -63,13 +65,37 @@ class ReportlabPrintRenderer(PrintRenderer):
             self._nummer(c, anfang + i + 1, x, y, cell_h)
 
     def _text(self, c: canvas.Canvas, text: str, x: float, y: float, cell_w: float, cell_h: float) -> None:
-        breite = cell_w - 2 * PADDING
-        zeilen = simpleSplit(text, FONT, FONT_SIZE, breite)
+        zeilen = self._zeilen(text, cell_w - 2 * PADDING)
         c.setFont(FONT, FONT_SIZE)
         gesamt_h = len(zeilen) * FONT_SIZE * 1.3
         start_y = y + cell_h / 2 + gesamt_h / 2 - FONT_SIZE
-        for n, zeile in enumerate(zeilen):
-            c.drawCentredString(x + cell_w / 2, start_y - n * FONT_SIZE * 1.3, zeile)
+        # Listen stehen als Block in der Mitte (Punkte untereinander linksbündig), wie `KartenText.vue zentriert`
+        listen_w = max((c.stringWidth(t, FONT, FONT_SIZE) for _, t, e in zeilen if e), default=0)
+        listen_x = x + PADDING + max(0, (cell_w - 2 * PADDING - EINZUG - listen_w) / 2)
+        for n, (zeichen, inhalt, eingerueckt) in enumerate(zeilen):
+            zy = start_y - n * FONT_SIZE * 1.3
+            if eingerueckt:   # Listenpunkt: hängender Einzug, Zeichen (• / 1.) davor
+                if zeichen:
+                    c.drawRightString(listen_x + EINZUG - 3, zy, zeichen)
+                c.drawString(listen_x + EINZUG, zy, inhalt)
+            else:
+                c.drawCentredString(x + cell_w / 2, zy, inhalt)
+
+    @staticmethod
+    def _zeilen(text: str, breite: float) -> list[tuple[str, str, bool]]:
+        """(Zeichen, Text, eingerückt) je Druckzeile. Normale Zeilen mittig wie bisher, Stichpunkte („- “, „1. “ …)
+        aus `zerlege_kartentext` als Liste – dieselben Regeln wie `KartenText.vue` in der Anzeige."""
+        zeilen: list[tuple[str, str, bool]] = []
+        for block in zerlege_kartentext(text):
+            if block.art == "text":
+                for zeile in block.zeilen:
+                    zeilen += [("", t, False) for t in (simpleSplit(zeile, FONT, FONT_SIZE, breite) or [""])]
+                continue
+            for k, punkt in enumerate(block.zeilen):
+                zeichen = "•" if block.art == "punkte" else f"{block.start + k}."
+                teile = simpleSplit(punkt, FONT, FONT_SIZE, breite - EINZUG) or [""]
+                zeilen += [(zeichen if j == 0 else "", t, True) for j, t in enumerate(teile)]
+        return zeilen
 
     def _nummer(self, c: canvas.Canvas, nummer: int, x: float, y: float, cell_h: float) -> None:
         c.setFont(FONT, NUMMER_FONT_SIZE)

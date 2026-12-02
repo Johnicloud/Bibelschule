@@ -66,3 +66,24 @@ def test_cards_are_numbered_on_front_and_back():
     back_text = reader.pages[1].extract_text()
     assert "1" in front_text and "2" in front_text
     assert "1" in back_text and "2" in back_text
+
+
+def test_stichpunkte_werden_liste_mit_punkt():
+    from app.adapters.outbound.print_renderer import EINZUG, ReportlabPrintRenderer as R
+    zeilen = R._zeilen("Paulus:\n- er fängt sofort in Damaskus an\n. predigt", 280)
+    assert zeilen[0] == ("", "Paulus:", False)
+    assert zeilen[1] == ("•", "er fängt sofort in Damaskus an", True)
+    assert zeilen[2] == ("•", "predigt", True)
+    assert EINZUG > 0
+
+
+def test_nummerierte_liste_und_einzelne_nummer_bleibt_text():
+    from app.adapters.outbound.print_renderer import ReportlabPrintRenderer as R
+    assert R._zeilen("1. Mose 3,15", 280) == [("", "1. Mose 3,15", False)]
+    assert [z[0] for z in R._zeilen("1. eins\n2. zwei", 280)] == ["1.", "2."]
+
+
+def test_druckbogen_mit_liste_enthaelt_text():
+    pdf = ReportlabPrintRenderer().druckbogen([Card(front="Paulus", back="- er fängt sofort in Damaskus an\n- predigt")])
+    text = PdfReader(io.BytesIO(pdf)).pages[1].extract_text()
+    assert "er fängt sofort in Damaskus an" in text
