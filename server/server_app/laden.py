@@ -4,9 +4,11 @@ Bis zum ersten echten Aufruf kostet ein Dienst keinen Speicher. Die Fragen, die 
 beantwortet der Platzhalter selbst, ohne den Dienst zu laden:
   GET /api/health     -> {"status": "ok"} (ladbar heißt erreichbar)
   GET /api/manifest   -> der zuletzt gesehene Steckbrief aus <daten>/server/manifeste.json, solange sich der Code
-                         des Dienstes seitdem nicht geändert hat (Stand = jüngste Änderungszeit seiner .py-Dateien)
+                         des Dienstes seitdem nicht geändert hat (Stand = Prüfsumme über den Inhalt seiner .py-Dateien;
+                         nicht die Änderungszeit, die setzt jedes Ausrollen mit git archive neu)
 Erst wenn es keinen gemerkten Steckbrief gibt oder etwas anderes gefragt wird, wird der Dienst importiert.
 """
+import hashlib
 import importlib
 import json
 import logging
@@ -59,6 +61,15 @@ class Manifeste:
         except (OSError, ValueError):
             self._daten = {}
 
+    def abgeglichen(self, name: str) -> bool:
+        """Hat dieser Dienst die Fächer schon einmal bekommen (siehe main.neue_dienste_abgleichen)?"""
+        return name in self._daten.get("_abgeglichen", [])
+
+    def merke_abgeglichen(self, name: str) -> None:
+        with self._sperre:
+            self._daten["_abgeglichen"] = sorted(set(self._daten.get("_abgeglichen", [])) | {name})
+            self._speichern()
+
     def get(self, name: str, stand: str) -> dict | None:
         eintrag = self._daten.get(name)
         if isinstance(eintrag, dict) and eintrag.get("stand") == stand:
@@ -71,10 +82,14 @@ class Manifeste:
             if self._daten.get(name) == neu:
                 return
             self._daten[name] = neu
-            self.datei.parent.mkdir(parents=True, exist_ok=True)
-            tmp = self.datei.with_suffix(".tmp")
-            tmp.write_text(json.dumps(self._daten, ensure_ascii=False, indent=2), "utf-8")
-            os.replace(tmp, self.datei)
+            self._speichern()
+
+    def _speichern(self) -> None:
+        """Aufruf nur unter self._sperre."""
+        self.datei.parent.mkdir(parents=True, exist_ok=True)
+        tmp = self.datei.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self._daten, ensure_ascii=False, indent=2), "utf-8")
+        os.replace(tmp, self.datei)
 
 
 async def _json_senden(send, status: int, daten: dict) -> None:
@@ -99,8 +114,11 @@ class FaulerDienst:
     def stand(self) -> str:
         """Code-Stand des Dienstes: ändert sich mit jedem Update, dann gilt ein gemerkter Steckbrief nicht mehr."""
         if self._stand is None:
-            zeiten = [p.stat().st_mtime_ns for p in (self.dienst.pfad / self.dienst.paket).rglob("*.py")]
-            self._stand = str(max(zeiten, default=0))
+            summe = hashlib.sha256()
+            paket = self.dienst.pfad / self.dienst.paket
+            for p in sorted(paket.rglob("*.py")):
+                summe.update(str(p.relative_to(paket)).encode() + b"\0" + p.read_bytes() + b"\0")
+            self._stand = summe.hexdigest()[:16]
         return self._stand
 
     @property

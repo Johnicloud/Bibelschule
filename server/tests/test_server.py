@@ -99,3 +99,53 @@ def test_oberflaeche_gzip_cache_und_rueckfall(tmp_path):
     assert r.text == "<html>start</html>" and r.headers["cache-control"] == "no-cache"
     assert anfrage(o, "GET", "/../../etc/passwd").text == "<html>start</html>"
     assert anfrage(o, "POST", "/").status_code == 405
+
+
+def test_steckbrief_stand_haengt_am_inhalt_nicht_an_der_zeit(tmp_path):
+    """Ausrollen mit git archive setzt alle Änderungszeiten neu – der Stand darf sich dadurch nicht ändern."""
+    import os
+    paket = tmp_path / "x" / "x_app"
+    paket.mkdir(parents=True)
+    (paket / "main.py").write_text("app = 1\n")
+    class ImTmp(Dienst):
+        pfad = property(lambda self: tmp_path / self.ordner)
+
+    d = FaulerDienst(ImTmp("x", "x"), {}, Manifeste(tmp_path / "m.json"))
+    vorher = d.stand
+    os.utime(paket / "main.py", (1, 1))
+    d._stand = None
+    assert d.stand == vorher
+    (paket / "main.py").write_text("app = 2\n")
+    d._stand = None
+    assert d.stand != vorher
+
+
+def test_abgeglichen_wird_gemerkt(tmp_path):
+    m = Manifeste(tmp_path / "m.json")
+    assert not m.abgeglichen("register")
+    m.merke_abgeglichen("register")
+    assert Manifeste(tmp_path / "m.json").abgeglichen("register")
+
+
+def test_groessengrenze_und_nur_text_komprimieren():
+    from server_app.schutz import Groessengrenze, TextKomprimieren
+
+    async def echo(scope, receive, send):
+        body = b""
+        while True:
+            n = await receive()
+            body += n.get("body", b"")
+            if not n.get("more_body"):
+                break
+        art = b"application/pdf" if scope["path"] == "/pdf" else b"application/json"
+        await send({"type": "http.response.start", "status": 200, "headers": [(b"content-type", art)]})
+        await send({"type": "http.response.body", "body": body or b"x" * 2000})
+
+    app = Groessengrenze(TextKomprimieren(echo), grenze=1000, klein=10, kleine_pfade=frozenset({"/api/login"}))
+    assert anfrage(app, "POST", "/api/x", content=b"a" * 1001).status_code == 413
+    assert anfrage(app, "POST", "/api/login", content=b"a" * 11).status_code == 413
+    assert anfrage(app, "POST", "/api/x", content=b"a" * 999).status_code == 200
+    gz = {"accept-encoding": "gzip"}
+    assert anfrage(app, "GET", "/json", headers=gz).headers.get("content-encoding") == "gzip"
+    assert "content-encoding" not in anfrage(app, "GET", "/pdf", headers=gz).headers
+    assert "content-encoding" not in anfrage(app, "GET", "/json", headers={**gz, "range": "bytes=0-1"}).headers

@@ -18,10 +18,10 @@ import sys
 from pathlib import Path
 
 import uvicorn
-from starlette.middleware.gzip import GZipMiddleware
 
 from server_app.dienste import KERN, WURZEL, auswahl
 from server_app.laden import FaulerDienst, Manifeste, Verteiler, importieren
+from server_app.schutz import Groessengrenze, TextKomprimieren
 from server_app.statisch import Oberflaeche
 
 log = logging.getLogger("bibelschule")
@@ -38,24 +38,11 @@ def einstellungen() -> dict:
     }
 
 
-class NurApiKomprimieren:
-    """gzip für API-Antworten (wie vorher nginx „gzip_proxied any“), aber nie für Teilstücke (Range: Audio/Video)."""
-
-    def __init__(self, app):
-        self.app = app
-        self.gzip = GZipMiddleware(app, minimum_size=512, compresslevel=5)
-
-    async def __call__(self, scope, receive, send):
-        if scope["type"] == "http" and b"range" not in dict(scope.get("headers") or []):
-            return await self.gzip(scope, receive, send)
-        await self.app(scope, receive, send)
-
-
 class Weiche:
     """Öffentliche App: /api/… an den Kern, alles andere an die Oberfläche."""
 
     def __init__(self, kern, oberflaeche):
-        self.kern = NurApiKomprimieren(kern)
+        self.kern = TextKomprimieren(kern)
         self.oberflaeche = oberflaeche
 
     async def __call__(self, scope, receive, send):
@@ -83,8 +70,24 @@ def bauen(e: dict):
     kern_env["SERVICES"] = ",".join(f"{name}={intern_url}/{name}" for name in dienste)
     kern_env.setdefault("KERN_START_ABGLEICH", os.getenv("KERN_START_ABGLEICH", "aus"))
     kern = importieren(KERN, kern_env)
+    oeffentliche = frozenset(sys.modules["kern_app.adapters.inbound.api"].PUBLIC_PATHS)
+    oeffentlich = Groessengrenze(Weiche(kern, Oberflaeche(e["oberflaeche"])), kleine_pfade=oeffentliche)
+    return oeffentlich, Verteiler(dienste), dienste
 
-    return Weiche(kern, Oberflaeche(e["oberflaeche"])), Verteiler(dienste), dienste
+
+def neue_dienste_abgleichen(dienste: dict[str, FaulerDienst]) -> None:
+    """Ein Dienst, der hier noch nie abgeglichen wurde (z. B. frisch aus neuer-dienst.sh), bekommt einmal alle
+    Fächer – früher geschah das bei seiner Selbstanmeldung beim Kern. Bekannte Dienste bleiben ungeladen."""
+    subjects = sys.modules["kern_app.main"].subjects
+    for name, dienst in dienste.items():
+        if dienst.manifeste.abgeglichen(name):
+            continue
+        faecher = subjects.list_subjects()
+        if all(subjects.gateway.put_subject(name, f.id, f.name) for f in faecher):
+            dienst.manifeste.merke_abgeglichen(name)
+            log.info("Dienst %s abgeglichen (%d Fächer)", name, len(faecher))
+        else:
+            log.warning("Dienst %s: Abgleich unvollständig, beim nächsten Start wieder", name)
 
 
 class _OhneSignale(uvicorn.Server):
@@ -101,7 +104,7 @@ async def laufen(e: dict) -> None:
     # Standard (40) kann eine volle Startseite nie auf sich selbst warten.
     anyio.to_thread.current_default_thread_limiter().total_tokens = int(os.getenv("THREADS", "100"))
 
-    oeffentlich, intern, _ = bauen(e)
+    oeffentlich, intern, dienste = bauen(e)
     log.info("Bibelschule: Port %s (Oberfläche + Kern), intern 127.0.0.1:%s, %d Dienste, Daten %s",
              e["port"], e["intern_port"], len(e["dienste"]), e["daten"])
     innen = _OhneSignale(uvicorn.Config(intern, host="127.0.0.1", port=e["intern_port"], log_level="warning",
@@ -111,9 +114,16 @@ async def laufen(e: dict) -> None:
                                            forwarded_allow_ips=os.getenv("FORWARDED_ALLOW_IPS", "127.0.0.1"),
                                            access_log=os.getenv("ZUGRIFFSLOG", "aus") == "an"))
     innen_aufgabe = asyncio.create_task(innen.serve())
+
+    async def abgleich_nach_start():
+        while not innen.started:
+            await asyncio.sleep(0.2)
+        await asyncio.to_thread(neue_dienste_abgleichen, dienste)
+    abgleich = asyncio.create_task(abgleich_nach_start())
     try:
         await aussen.serve()
     finally:
+        abgleich.cancel()
         innen.should_exit = True
         await innen_aufgabe
 

@@ -110,3 +110,11 @@ def test_sqlite_suche_ignoriert_gross_klein_auch_bei_umlauten(tmp_path):
     assert [x.vers for x in repo.suche_verse("ärger")] == [1]
     assert [x.vers for x in repo.suche_verse("ÜBEL")] == [1]
     assert repo.suche_verse("fehlt") == []
+
+
+def test_sqlite_behaelt_doppelte_versnummern(tmp_path):
+    """Liefert die Erkennung eine Versnummer doppelt, behält verse.json beide – die Datenbank auch."""
+    repo = SqliteVersRepository(tmp_path / "verse.json")
+    repo.ersetze_alle([vers("Joh", 1, 1, "erste Fassung"), vers("Joh", 1, 1, "zweite Fassung"), vers("Joh", 1, 2, "x")])
+    assert [v.text for v in repo.kapitel(find_book("Joh").index, 1)] == ["erste Fassung", "zweite Fassung", "x"]
+    assert repo.vers(find_book("Joh").index, 1, 1).text == "erste Fassung"

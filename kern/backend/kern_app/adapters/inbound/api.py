@@ -26,7 +26,10 @@ SESSION_COOKIE = "session"
 SITZUNG_MAX_AGE = 60 * 60 * 24 * 90   # Cookie 90 Tage, die Sitzung selbst gilt 30 Tage gleitend (sitzungen.db)
 # Ohne Anmeldung erreichbar: Gesundheitscheck, Selbstanmeldung der Dienste (interner Docker-Verkehr,
 # kommt nicht vom Browser) und die Anmeldung selbst (Authentik bzw. Notzugang).
-PUBLIC_PATHS = {"/api/health", "/api/registry", "/api/login", "/api/anmelden", "/api/anmelden/rueckruf",
+# /api/registry (Selbstanmeldung der Dienste) ist seit dem gemeinsamen Prozess (server/, 2026-12-17) NICHT mehr offen:
+# alle Dienste stehen fest in SERVICES. Offen hätte jeder ohne Anmeldung einen Dienstnamen auf einen fremden Server
+# umleiten können.
+PUBLIC_PATHS = {"/api/health", "/api/login", "/api/anmelden", "/api/anmelden/rueckruf",
                 "/api/anmelden/rueckkanal", "/api/anmelden/info"}
 
 

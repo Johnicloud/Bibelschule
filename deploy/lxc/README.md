@@ -27,7 +27,10 @@ Die Texterkennung (ocrmypdf/Tesseract) läuft als eigener Prozess und braucht ku
 5. Daten nach `/srv/bibelschule/data` kopieren (Besitzer `bibelschule`). Beim ersten Start werden `bibel/verse.db`
    und `kommentare/eintraege.db` einmal aus den JSON-Dateien gebaut. `eintraege.json` heißt danach
    `eintraege.json.vor-sqlite`.
-6. `systemctl start bibelschule`, `journalctl -u bibelschule -f`.
+6. `systemctl start bibelschule`, `journalctl -u bibelschule -f`. Beim ersten Start bekommt jeder Dienst einmal alle
+   Fächer, und die erste Bibel- bzw. Kommentar-Abfrage baut die Datenbanken. Danach **einmal neu starten**
+   (`systemctl restart bibelschule`): Die Übernahme der 32 MB Kommentare kostet einmalig etwa 150 MB, die der
+   Prozess sonst bis zum nächsten Neustart behält.
 
 ## Update
 `deploy/lxc/ausrollen.sh root@<ip>` rollt den committeten Stand (`git HEAD`) aus. Der vorige Stand bleibt als

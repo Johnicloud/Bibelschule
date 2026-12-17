@@ -100,3 +100,18 @@ def test_sqlite_uebernimmt_alte_json_datei_einmal(tmp_path):
     assert [x.id for x in neu.zu_stelle(42, 3, 17)] == [e.id] and neu.get(e.id).verweis_id == "v1"
     assert not (tmp_path / "eintraege.json").exists() and (tmp_path / "eintraege.json.vor-sqlite").exists()
     assert neu.buecher_und_kapitel() == {42: {3}}
+
+
+def test_sqlite_abgebrochene_uebernahme_verliert_nichts(tmp_path, monkeypatch):
+    """Bricht die Übernahme ab, bleibt eintraege.json gültig und der nächste Start übernimmt sie vollständig."""
+    alt = JsonEintraegeRepository(tmp_path / "eintraege.json")
+    e = KommentarEintrag(quelle_id="q1", buch_index=42, kapitel=3, vers_von=16, vers_bis=16, text="x")
+    alt.save(e)
+    kaputt = SqliteEintraegeRepository(tmp_path / "eintraege.json")
+    monkeypatch.setattr("kommentare_app.adapters.outbound.sqlite_repository.json.loads",
+                        lambda *_: (_ for _ in ()).throw(RuntimeError("Abbruch")))
+    with pytest.raises(RuntimeError):
+        kaputt.alle()
+    monkeypatch.undo()
+    assert (tmp_path / "eintraege.json").exists() and not (tmp_path / "eintraege.db").exists()
+    assert [x.id for x in SqliteEintraegeRepository(tmp_path / "eintraege.json").alle()] == [e.id]

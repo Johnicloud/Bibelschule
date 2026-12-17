@@ -36,27 +36,44 @@ class SqliteEintraegeRepository(EintraegeRepository):
         self._lock = threading.Lock()
         self._bereit = False
 
+    @staticmethod
+    def _tabelle(con: sqlite3.Connection) -> None:
+        con.execute("CREATE TABLE IF NOT EXISTS eintraege (id TEXT PRIMARY KEY, quelle_id TEXT, buch_index INTEGER,"
+                    " kapitel INTEGER, vers_von INTEGER, vers_bis INTEGER, text TEXT, verweis_id TEXT)")
+        con.execute("CREATE INDEX IF NOT EXISTS eintraege_stelle ON eintraege (buch_index, kapitel)")
+        con.execute("CREATE INDEX IF NOT EXISTS eintraege_quelle ON eintraege (quelle_id)")
+
+    def _uebernehmen(self) -> None:
+        """Baut eintraege.db aus eintraege.json in einer Nebendatei und benennt erst nach Erfolg um: bricht die
+        Übernahme ab (Neustart, Fehler), gibt es weder eine halbe Datenbank noch fehlt die JSON-Datei."""
+        neu = self.pfad.with_name(self.pfad.name + ".neu")
+        neu.unlink(missing_ok=True)
+        con = sqlite3.connect(neu)
+        try:
+            self._tabelle(con)
+            alt = json.loads(self.json_pfad.read_text("utf-8"))
+            con.executemany(f"INSERT OR REPLACE INTO eintraege ({_SPALTEN}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                            [(d["id"], d["quelle_id"], d["buch_index"], d["kapitel"], d["vers_von"],
+                              d["vers_bis"], d["text"], d.get("verweis_id")) for d in alt])
+            del alt
+            con.commit()
+        finally:
+            con.close()
+        neu.replace(self.pfad)
+        self.json_pfad.rename(self.json_pfad.with_name(self.json_pfad.name + ".vor-sqlite"))
+
     def _verbinden(self) -> sqlite3.Connection:
-        """Aufruf nur unter self._lock. Legt die Tabelle an und übernimmt beim ersten Mal die alte JSON-Datei."""
-        neu = not self.pfad.exists()
-        self.pfad.parent.mkdir(parents=True, exist_ok=True)
-        con = sqlite3.connect(self.pfad)
+        """Aufruf nur unter self._lock. Übernimmt beim ersten Mal die alte JSON-Datei, legt sonst die Tabelle an."""
         if not self._bereit:
-            con.execute("CREATE TABLE IF NOT EXISTS eintraege (id TEXT PRIMARY KEY, quelle_id TEXT, buch_index INTEGER,"
-                        " kapitel INTEGER, vers_von INTEGER, vers_bis INTEGER, text TEXT, verweis_id TEXT)")
-            con.execute("CREATE INDEX IF NOT EXISTS eintraege_stelle ON eintraege (buch_index, kapitel)")
-            con.execute("CREATE INDEX IF NOT EXISTS eintraege_quelle ON eintraege (quelle_id)")
-            if neu and self.json_pfad.exists():
-                alt = json.loads(self.json_pfad.read_text("utf-8"))
-                con.executemany(f"INSERT OR REPLACE INTO eintraege ({_SPALTEN}) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                                [(d["id"], d["quelle_id"], d["buch_index"], d["kapitel"], d["vers_von"],
-                                  d["vers_bis"], d["text"], d.get("verweis_id")) for d in alt])
-                con.commit()
-                del alt
-                self.json_pfad.rename(self.json_pfad.with_name(self.json_pfad.name + ".vor-sqlite"))
+            if not self.pfad.exists() and self.json_pfad.exists():
+                self._uebernehmen()
+            self.pfad.parent.mkdir(parents=True, exist_ok=True)
+            con = sqlite3.connect(self.pfad)
+            self._tabelle(con)
             con.commit()
             self._bereit = True
-        return con
+            return con
+        return sqlite3.connect(self.pfad)
 
     def _lesen(self, sql: str, werte: tuple = ()) -> list[KommentarEintrag]:
         with self._lock:

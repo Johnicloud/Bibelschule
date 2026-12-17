@@ -154,3 +154,11 @@ def test_notzugang_aus(umgebung):
     client, *_ = umgebung
     assert client.post("/api/login", json={"username": "x", "password": "y"}).status_code == 403
     assert client.get("/api/anmelden/info").json() == {"authentik": True, "notzugang": False}
+
+
+def test_registry_ohne_anmeldung_gesperrt(umgebung):
+    """Seit dem gemeinsamen Prozess stehen alle Dienste fest in SERVICES: ohne Anmeldung darf niemand einen
+    Dienstnamen auf einen fremden Server umleiten."""
+    client = umgebung[0]
+    r = client.post("/api/registry", json={"name": "skripte", "url": "http://fremd.example"})
+    assert r.status_code == 401

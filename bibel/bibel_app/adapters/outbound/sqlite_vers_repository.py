@@ -54,10 +54,12 @@ class SqliteVersRepository(VersRepository):
         neu.unlink(missing_ok=True)
         con = sqlite3.connect(neu)
         try:
+            # Kein Primärschlüssel auf (Buch, Kapitel, Vers): die Erkennung kann eine Nummer doppelt liefern (siehe
+            # Prüfliste), verse.json behält dann beide – die Datenbank auch, in derselben Reihenfolge (rowid).
             con.execute("CREATE TABLE verse (buch_index INTEGER, kapitel INTEGER, vers INTEGER, text TEXT, id TEXT,"
-                        " ueberschrift TEXT, parallelstellen TEXT, PRIMARY KEY (buch_index, kapitel, vers))"
-                        " WITHOUT ROWID")
-            con.executemany(f"INSERT OR REPLACE INTO verse ({_SPALTEN}) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                        " ueberschrift TEXT, parallelstellen TEXT)")
+            con.execute("CREATE INDEX verse_stelle ON verse (buch_index, kapitel, vers)")
+            con.executemany(f"INSERT INTO verse ({_SPALTEN}) VALUES (?, ?, ?, ?, ?, ?, ?)",
                             [(v.buch_index, v.kapitel, v.vers, v.text, v.id, v.ueberschrift,
                               json.dumps(v.parallelstellen, ensure_ascii=False) if v.parallelstellen else None)
                              for v in verse])
@@ -101,17 +103,17 @@ class SqliteVersRepository(VersRepository):
             return json.loads(self.pruefliste_pfad.read_text("utf-8"))
 
     def kapitel(self, buch_index: int, kapitel: int) -> list[Vers]:
-        return self._abfrage("WHERE buch_index = ? AND kapitel = ? ORDER BY vers", (buch_index, kapitel))
+        return self._abfrage("WHERE buch_index = ? AND kapitel = ? ORDER BY vers, rowid", (buch_index, kapitel))
 
     def vers(self, buch_index: int, kapitel: int, vers: int) -> Vers | None:
-        treffer = self._abfrage("WHERE buch_index = ? AND kapitel = ? AND vers = ?", (buch_index, kapitel, vers))
+        treffer = self._abfrage("WHERE buch_index = ? AND kapitel = ? AND vers = ? ORDER BY rowid", (buch_index, kapitel, vers))
         return treffer[0] if treffer else None
 
     def alle(self) -> list[Vers]:
-        return self._abfrage("ORDER BY buch_index, kapitel, vers")
+        return self._abfrage("ORDER BY buch_index, kapitel, vers, rowid")
 
     def suche_verse(self, nadel: str) -> list[Vers]:
-        return self._abfrage("WHERE instr(klein(text), ?) > 0 ORDER BY buch_index, kapitel, vers", (_klein(nadel),))
+        return self._abfrage("WHERE instr(klein(text), ?) > 0 ORDER BY buch_index, kapitel, vers, rowid", (_klein(nadel),))
 
     def hat_verse(self) -> bool:
         with self._lock:
