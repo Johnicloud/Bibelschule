@@ -2,9 +2,10 @@
 import logging
 
 from app.application.ports import BibelVerweise, EintraegeRepository, QuellenRepository
-from app.domain.bible import Stelle, find_book
+from app.domain.bible import BOOKS, Book, Stelle, find_book
 from app.domain.errors import InvalidInput, NotFound
 from app.domain.models import KommentarEintrag, Quelle
+from app.domain.text_splitter import spalte
 
 log = logging.getLogger(__name__)
 
@@ -98,6 +99,33 @@ class KommentarService:
         if buch is None:
             raise InvalidInput(f"Das Bibelbuch „{buch_kurz}“ kenne ich nicht.")
         return sorted(self.eintraege.zu_stelle(buch.index, kapitel, vers), key=lambda e: e.vers_von)
+
+    def zu_kapitel(self, buch_kurz: str, kapitel: int) -> list[KommentarEintrag]:
+        """Alle Einträge des ganzen Kapitels (gleich welcher Quelle) – fürs Durchlesen wie bei der Bibel
+        selbst (Buch+Kapitel wählen), nicht nur zu einem einzelnen, angeklickten Vers."""
+        buch = find_book(buch_kurz)
+        if buch is None:
+            raise InvalidInput(f"Das Bibelbuch „{buch_kurz}“ kenne ich nicht.")
+        return sorted(self.eintraege.zu_kapitel(buch.index, kapitel), key=lambda e: e.vers_von)
+
+    def inhaltsverzeichnis(self) -> list[tuple[Book, list[int]]]:
+        """Nur die Bücher und Kapitel, zu denen es tatsächlich (mindestens) einen Eintrag gibt – anders als
+        beim Bibel-Dienst selbst (dort hat jedes Buch alle seine Kapitel) wäre ein Regal mit allen 66 Büchern
+        und all ihren Kapiteln hier größtenteils leer, da die bisherigen Quellen (z. B. Matthew Henry) nur
+        einen Teil der Bibel kommentieren."""
+        nach_buch: dict[int, set[int]] = {}
+        for e in self.eintraege.alle():
+            nach_buch.setdefault(e.buch_index, set()).add(e.kapitel)
+        return [(BOOKS[i], sorted(nach_buch[i])) for i in sorted(nach_buch)]
+
+    def eintraege_vorschau(self, buch_kurz: str, text: str) -> list[tuple[int, int, str]]:
+        """Reine Vorschau, speichert nichts: teilt eingefügten Text an Versnummern auf (siehe
+        text_splitter.py), damit der Nutzer die erkannten Stücke vor dem eigentlichen Anlegen noch
+        prüfen und anpassen kann – wie bei den KI-Vorschlägen anderer Dienste ist das Ergebnis nur
+        ein Vorschlag."""
+        if find_book(buch_kurz) is None:
+            raise InvalidInput(f"Das Bibelbuch „{buch_kurz}“ kenne ich nicht.")
+        return spalte(text)
 
     def eintraege_zu_quelle(self, quelle_id: str) -> list[KommentarEintrag]:
         self.quelle(quelle_id)

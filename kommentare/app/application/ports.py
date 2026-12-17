@@ -22,8 +22,16 @@ class QuellenRepository(ABC):
 class EintraegeRepository(ABC):
     """Ausgehender Port: die einzelnen Kommentar-Einträge."""
     @abstractmethod
+    def alle(self) -> list[KommentarEintrag]:
+        """Wirklich ALLE Einträge, gleich welcher Quelle/Buch/Kapitel – Grundlage für das Inhaltsverzeichnis."""
+
+    @abstractmethod
     def zu_stelle(self, buch_index: int, kapitel: int, vers: int) -> list[KommentarEintrag]:
         """Alle Einträge (gleich welcher Quelle), deren Bereich diesen Vers einschließt."""
+
+    @abstractmethod
+    def zu_kapitel(self, buch_index: int, kapitel: int) -> list[KommentarEintrag]:
+        """Alle Einträge (gleich welcher Quelle) zu diesem ganzen Kapitel, unabhängig vom Vers."""
 
     @abstractmethod
     def zu_quelle(self, quelle_id: str) -> list[KommentarEintrag]: ...

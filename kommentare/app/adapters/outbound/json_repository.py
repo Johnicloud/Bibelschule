@@ -84,10 +84,18 @@ class JsonEintraegeRepository(EintraegeRepository):
         atomic_write_text(self.path, json.dumps([_eintrag_to_dict(e) for e in eintraege.values()],
                                                   ensure_ascii=False, indent=2))
 
+    def alle(self) -> list[KommentarEintrag]:
+        with self._lock:
+            return list(self._read().values())
+
     def zu_stelle(self, buch_index: int, kapitel: int, vers: int) -> list[KommentarEintrag]:
         with self._lock:
             return [e for e in self._read().values()
                     if e.buch_index == buch_index and e.kapitel == kapitel and e.deckt_ab(vers)]
+
+    def zu_kapitel(self, buch_index: int, kapitel: int) -> list[KommentarEintrag]:
+        with self._lock:
+            return [e for e in self._read().values() if e.buch_index == buch_index and e.kapitel == kapitel]
 
     def zu_quelle(self, quelle_id: str) -> list[KommentarEintrag]:
         with self._lock:

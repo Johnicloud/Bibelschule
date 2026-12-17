@@ -50,6 +50,22 @@ def test_zu_stelle_findet_nur_eintraege_deren_bereich_den_vers_einschliesst():
     assert [e.text for e in treffer] == ["A"]
 
 
+def test_zu_kapitel_findet_alle_eintraege_unabhaengig_vom_vers():
+    r = eintraege_repo()
+    r.save(KommentarEintrag(quelle_id="q1", buch_index=42, kapitel=3, vers_von=16, vers_bis=18, text="A"))
+    r.save(KommentarEintrag(quelle_id="q1", buch_index=42, kapitel=3, vers_von=19, vers_bis=19, text="B"))
+    r.save(KommentarEintrag(quelle_id="q1", buch_index=42, kapitel=4, vers_von=1, vers_bis=1, text="C"))
+    treffer = {e.text for e in r.zu_kapitel(42, 3)}
+    assert treffer == {"A", "B"}
+
+
+def test_alle_liefert_jeden_eintrag_gleich_welchen_buchs():
+    r = eintraege_repo()
+    r.save(KommentarEintrag(quelle_id="q1", buch_index=42, kapitel=3, vers_von=16, vers_bis=18, text="A"))
+    r.save(KommentarEintrag(quelle_id="q1", buch_index=0, kapitel=1, vers_von=1, vers_bis=1, text="B"))
+    assert {e.text for e in r.alle()} == {"A", "B"}
+
+
 def test_delete_zu_quelle_entfernt_nur_die_eintraege_dieser_quelle_und_gibt_sie_zurueck():
     r = eintraege_repo()
     e1 = KommentarEintrag(quelle_id="q1", buch_index=42, kapitel=3, vers_von=16, vers_bis=16, text="A")

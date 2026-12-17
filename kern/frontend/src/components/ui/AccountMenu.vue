@@ -1,5 +1,6 @@
 <script setup>
-import { onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { nachname, vorname } from '../../state/auth'
 import ThemeSwitch from './ThemeSwitch.vue'
 import AppIcon from './AppIcon.vue'
 
@@ -15,20 +16,28 @@ onMounted(() => document.addEventListener('click', schliessen))
 onBeforeUnmount(() => document.removeEventListener('click', schliessen))
 
 function go(fn) { open.value = false; fn() }
+
+// Kürzel statt Personen-Symbol (z. B. „JM“), wie bei üblichen Konto-Knöpfen; Rückfall: erster Buchstabe des Benutzers.
+const kuerzel = computed(() => {
+  const k = `${vorname.value?.[0] || ''}${nachname.value?.[0] || ''}`
+  return (k || props.username?.[0] || '?').toUpperCase()
+})
+const anzeigename = computed(() => [vorname.value, nachname.value].filter(Boolean).join(' ') || props.username)
 </script>
 
 <template>
   <div class="relative" data-account-menu>
-    <button type="button" class="grid h-9 w-9 place-items-center rounded-full bg-white/15 text-white hover:bg-white/25"
+    <button type="button"
+      class="grid h-8 w-8 place-items-center rounded-full bg-primary-darker text-xs font-semibold tracking-wide text-white ring-2 ring-white/40 transition hover:ring-white/80"
       :aria-expanded="open" aria-haspopup="menu" :aria-label="`Konto: ${username}`" @click="open = !open">
-      <svg class="h-5 w-5" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true">
-        <circle cx="12" cy="8" r="4" />
-        <path d="M4 20c0-4.4 3.6-7 8-7s8 2.6 8 7v1H4v-1z" />
-      </svg>
+      {{ kuerzel }}
     </button>
 
     <div v-if="open" role="menu" class="absolute right-0 mt-2 w-56 rounded-xl border border-highlight bg-theme py-1.5 text-theme-inv shadow-lg">
-      <p class="truncate px-3 py-1.5 text-sm font-medium">{{ username }}</p>
+      <div class="px-3 py-1.5">
+        <p class="truncate text-sm font-semibold">{{ anzeigename }}</p>
+        <p v-if="anzeigename !== username" class="truncate text-xs opacity-60">{{ username }}</p>
+      </div>
       <div class="flex w-full items-center justify-between px-3 py-2 text-sm">
         Dunkles Design
         <ThemeSwitch />

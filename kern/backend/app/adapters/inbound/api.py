@@ -2,6 +2,7 @@
 Eigene Wege: /api/subjects, /api/services, /api/registry, /api/sync, /api/overview.
 Alles andere: /api/<dienst>/... wird an den Dienst weitergereicht (z. B. /api/karteikarten/decks).
 Interaktive Doku: /api/docs"""
+import logging
 from urllib.parse import parse_qs, quote
 
 from fastapi import APIRouter, FastAPI, Request
@@ -11,11 +12,15 @@ from starlette.concurrency import run_in_threadpool
 
 from app.application.anmelde_service import AnmeldeService
 from app.application.auth_service import AuthService
+from app.application.dienst_zugang import DienstZugang, darf_lesen, finden
 from app.application.heikel import ist_heikel
 from app.application.services import SubjectService
 from app.domain.errors import (AnmeldungAbgelehnt, BestaetigungNoetig, Forbidden, InvalidInput, NotFound, Unauthorized,
                                ZweiterFaktorNoetig)
 from app.domain.models import Subject
+
+# uvicorn richtet nur seine eigenen Logger ein: so landen Dienst-Zugriffe sichtbar in `docker compose logs kern`.
+log = logging.getLogger("uvicorn.error")
 
 SESSION_COOKIE = "session"
 SITZUNG_MAX_AGE = 60 * 60 * 24 * 90   # Cookie 90 Tage, die Sitzung selbst gilt 30 Tage gleitend (sitzungen.db)
@@ -150,8 +155,9 @@ def subject_out(s: Subject, synced: dict[str, bool] | None = None) -> dict:
 
 
 def create_app(service: SubjectService, auth: AuthService, anmeldung: AnmeldeService | None = None,
-               notzugang: bool = True) -> FastAPI:
-    """notzugang: eigene Anmeldung mit Passwort + Code (POST /api/login). Mit Authentik nur im Notfall an."""
+               notzugang: bool = True, dienst_zugaenge: list[DienstZugang] | None = None) -> FastAPI:
+    """notzugang: eigene Anmeldung mit Passwort + Code (POST /api/login). Mit Authentik nur im Notfall an.
+    dienst_zugaenge: Bearer-Tokens für Maschinen, nur lesen (application/dienst_zugang.py). Leer = aus."""
     app = FastAPI(title="Bibelschule (Kern)", docs_url="/api/docs", openapi_url="/api/openapi.json")
     api = APIRouter(prefix="/api")
 
@@ -166,13 +172,28 @@ def create_app(service: SubjectService, auth: AuthService, anmeldung: AnmeldeSer
                                  "bestaetigen": True}, status_code=403)
         return None
 
+    def _dienst_pruefen(request: Request) -> JSONResponse | None:
+        """Bearer-Token statt Sitzung: nur GET auf /api/<dienst>/… und /api/openapi.json, sonst 403."""
+        token = request.headers.get("authorization", "")[7:].strip()
+        zugang = finden(dienst_zugaenge, token) if token else None
+        if zugang is None or auth.accounts.get_by_username(zugang.konto) is None:
+            log.warning("Dienst-Zugang abgelehnt (Token unbekannt): %s %s", request.method, request.url.path)
+            return JSONResponse({"detail": "Dienst-Zugang ungültig."}, status_code=401)
+        if not darf_lesen(request.method, request.url.path, set(service.gateway.names())):
+            log.warning("Dienst-Zugang %s: verboten %s %s", zugang.name, request.method, request.url.path)
+            return JSONResponse({"detail": "Dienst-Zugang: nur lesen (GET auf /api/<dienst>/…)."}, status_code=403)
+        log.info("Dienst-Zugang %s (Konto %s): %s %s", zugang.name, zugang.konto, request.method, request.url.path)
+        return None
+
     @app.middleware("http")
     async def require_login(request: Request, call_next):
         """Alles außer PUBLIC_PATHS braucht eine gültige Sitzung (Cookie). Schützt damit auch jeden weitergereichten
         Dienst (/api/<dienst>/…), da die Oberfläche nur über den Kern spricht. Heikle Aktionen (application/heikel.py)
         brauchen zusätzlich eine frische Anmeldung. Einmal am Tag fragt der Kern Authentik (Lebenszeichen)."""
         if request.url.path not in PUBLIC_PATHS:
-            antwort = await run_in_threadpool(_pruefen, request)
+            bearer = request.headers.get("authorization", "")[:7].lower() == "bearer "
+            pruefen = _dienst_pruefen if bearer and dienst_zugaenge else _pruefen
+            antwort = await run_in_threadpool(pruefen, request)
             if antwort is not None:
                 return antwort
         return await call_next(request)

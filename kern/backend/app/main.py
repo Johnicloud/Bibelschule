@@ -42,6 +42,19 @@ def _oidc_anbieter():
     return HttpOidcAnbieter(aussteller, os.getenv("OIDC_CLIENT_ID", "bibelschule"), secret)
 
 
+def _dienst_zugaenge():
+    """Bearer-Tokens für Maschinen, nur lesen (application/dienst_zugang.py). Ohne Datei: aus."""
+    from app.application.dienst_zugang import zugaenge_lesen
+    datei = Path(os.getenv("DIENST_ZUGAENGE_DATEI", "/run/secrets/dienst_zugaenge"))
+    if not datei.is_file():
+        return []
+    zugaenge = zugaenge_lesen(datei.read_text("utf-8"))
+    for z in zugaenge:
+        if auth.accounts.get_by_username(z.konto) is None:
+            log.warning("Dienst-Zugang %s: Konto %r gibt es nicht, Zugang bleibt gesperrt.", z.name, z.konto)
+    return zugaenge
+
+
 anbieter = _oidc_anbieter()
 anmeldung = AnmeldeService(anbieter, auth.accounts, auth.sessions,
                            adressen=os.getenv("OIDC_ADRESSEN", "").split(","))
@@ -49,7 +62,7 @@ anmeldung = AnmeldeService(anbieter, auth.accounts, auth.sessions,
 notzugang = anbieter is None or os.getenv("NOTZUGANG", "aus").lower() in ("an", "1", "ja", "true")
 if anbieter is not None and not anmeldung.eingerichtet:
     log.warning("OIDC_AUSSTELLER gesetzt, aber OIDC_ADRESSEN fehlt: Anmeldung über Authentik ist aus.")
-app = create_app(subjects, auth, anmeldung, notzugang=notzugang)
+app = create_app(subjects, auth, anmeldung, notzugang=notzugang, dienst_zugaenge=_dienst_zugaenge())
 
 
 def _sync_when_services_are_up(tries: int = 20, pause: float = 3.0) -> None:

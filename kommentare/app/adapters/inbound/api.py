@@ -39,6 +39,11 @@ class EintragIn(BaseModel):
     text: str
 
 
+class TextVorschauIn(BaseModel):
+    buch: str
+    text: str
+
+
 class SubjectIn(BaseModel):
     name: str
 
@@ -98,10 +103,28 @@ def create_app(service: KommentarService, matthew_henry_import=None) -> FastAPI:
         return [eintrag_out(e, quelle) for e in service.eintraege_zu_quelle(quelle_id)]
 
     @api.get("/eintraege")
-    def eintraege_zu_stelle(buch: str, kapitel: int, vers: int):
-        treffer = service.zu_stelle(buch, kapitel, vers)
+    def eintraege_zu_stelle(buch: str, kapitel: int, vers: int | None = None):
+        # Ohne `vers` (z. B. beim Durchlesen eines ganzen Kapitels wie bei der Bibel selbst) kommen alle
+        # Einträge des Kapitels, mit `vers` (Klick auf eine einzelne Versnummer) nur die, die ihn abdecken.
+        treffer = service.zu_kapitel(buch, kapitel) if vers is None else service.zu_stelle(buch, kapitel, vers)
         quellen = {q.id: q for q in service.quellen_liste()}
         return [eintrag_out(e, quellen.get(e.quelle_id)) for e in treffer]
+
+    @api.get("/inhaltsverzeichnis")
+    def inhaltsverzeichnis():
+        # Menü wie beim Bibel-Dienst (Buch- und Kapitel-Ebene), aber nur die Bücher/Kapitel, zu denen es
+        # tatsächlich einen Kommentar-Eintrag gibt (siehe Service-Docstring).
+        return [{"buch": buch.short, "buch_name": buch.name, "buch_index": buch.index, "kapitel": kapitel}
+                for buch, kapitel in service.inhaltsverzeichnis()]
+
+    @api.post("/eintraege/vorschau")
+    def eintraege_vorschau(body: TextVorschauIn):
+        # Reine Vorschau (keine Speicherung): der Nutzer fügt seinen eigenen Kommentartext ein
+        # (z. B. abgeschrieben aus einem Buch, das er besitzt), hier wird er nur an Versnummern
+        # aufgeteilt. Der Nutzer prüft/passt die Stücke an, bevor er sie einzeln über
+        # POST /eintraege wirklich anlegt.
+        return [{"vers_von": von, "vers_bis": bis, "text": stueck}
+                for von, bis, stueck in service.eintraege_vorschau(body.buch, body.text)]
 
     @api.post("/eintraege", status_code=201)
     def eintrag_anlegen(body: EintragIn):

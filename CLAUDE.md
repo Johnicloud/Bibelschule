@@ -22,6 +22,14 @@ Sprache der Oberfläche und der Texte: Deutsch.
 - Backend: Python + FastAPI. Frontend: Vue 3 + Tailwind (Hell/Dunkel), spricht nur mit dem Kern (`/api`). Start: `docker compose up --build` -> http://localhost:8170.
 
 ## Stand
+- [fertig, 2026-11-16, noch nicht ausgerollt] Zwei-Faktor-Anmeldung (TOTP, RFC 6238) im Kern: `domain/totp.py` (Standardbibliothek),
+  Konto-Felder `totp_geheimnis`/`totp_neu`/`totp_letzter_schritt`/`notfallcodes` (Hashes), `AuthService.zwei_faktor_*`,
+  Login mit optionalem `code` (401 mit `zweiter_faktor: true`, wenn er fehlt/falsch ist), API `/api/me/zwei-faktor/{beginnen,
+  bestaetigen,aus}`, Admin `/api/accounts/{u}/zwei-faktor-zuruecksetzen`. QR-Code als SVG über `segno` (neue Abhängigkeit,
+  reines Python). Oberfläche: Code-Feld auf der Anmeldeseite, Abschnitt „Zwei-Faktor-Anmeldung“ auf der Konto-Seite
+  (`components/ui/ZweiFaktorPanel.vue`), 8 Notfall-Codes einmal angezeigt. Tests `kern/backend/tests/test_zwei_faktor.py`.
+- [fertig, 2026-11-16] Kopfleiste: nur noch drei Gruppen (Bibelschule, Schriften, Werkzeuge), Konto-Knopf mit Kürzel.
+  Konkordanz ohne 200er-Grenze über die ganze Bibel, nach Buch gruppiert; Bibel-Regal verschwindet nach der Buchwahl.
 - [fertig] Karteikarten-Dienst (Fächer, Karten: Umdrehen, Multiple Choice, Richtig/Falsch, Fälligkeit, Webhook, Fach-Hooks)
 - [fertig] Kern: zentrale Fächerverwaltung, Dienstverzeichnis (`SERVICES`), Weiterleitung `/api/<dienst>/…`, Statusübersicht, Abgleich
 - [fertig] Lesenachweis-Dienst mit Prognose (Seiten/Kapitel, Durchgänge, Frist, Tempo der letzten 14 Tage)

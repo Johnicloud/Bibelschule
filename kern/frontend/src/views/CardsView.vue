@@ -50,6 +50,24 @@ const filtered = computed(() => {
     (!term || `${c.front} ${c.back}`.toLowerCase().includes(term)))
 })
 
+// Auf Wunsch zeigt diese Seite nur noch Sets (je Fach eine Kachel), nicht mehr jede Karte einzeln in einer
+// langen Liste – Klick auf ein Set öffnet erst dann die Karten darunter, wie beim Reiter Karteikarten im Fach.
+const deckName = (id) => decks.value.find((d) => d.id === id)?.name || '?'
+const gruppen = computed(() => {
+  const nach = new Map()
+  for (const c of filtered.value) {
+    const key = `${c.deck_id}::${c.set_name || ''}`
+    if (!nach.has(key)) nach.set(key, { key, deckId: c.deck_id, setName: c.set_name || '', karten: [] })
+    nach.get(key).karten.push(c)
+  }
+  return [...nach.values()]
+    .map((g) => ({ ...g, faelligeAnzahl: g.karten.filter((c) => c.is_due).length }))
+    .sort((a, b) => deckName(a.deckId).localeCompare(deckName(b.deckId), 'de') || a.setName.localeCompare(b.setName, 'de'))
+})
+const offenesSet = ref('')
+function setOeffnen(key) { offenesSet.value = offenesSet.value === key ? '' : key }
+watch(gruppen, (liste) => { if (offenesSet.value && !liste.some((g) => g.key === offenesSet.value)) offenesSet.value = '' })
+
 onMounted(load)
 </script>
 
@@ -82,14 +100,31 @@ onMounted(load)
     <SetLeiste v-if="gewaehltesFach" class="mb-3 block" :deck-id="gewaehltesFach.id" :sets="gewaehltesFach.sets || []" :alle="gewaehltesFach.card_count"
       :ohne="ohneSetImFach" v-model="setFilter" @changed="load" />
 
-    <ul v-if="filtered.length" class="grid gap-3 md:grid-cols-2">
-      <template v-for="c in filtered" :key="c.id">
-        <li v-if="bearbeitetId === c.id" class="md:col-span-2">
-          <CardForm :deck-id="c.deck_id" :card="c" :sets="setsDesFachs(c.deck_id)" @saved="gespeichert" @cancel="bearbeitetId = null" />
-        </li>
-        <CardItem v-else :card="c" show-deck bearbeitbar @edit="bearbeitetId = c.id" @delete="remove(c)" />
-      </template>
-    </ul>
+    <div v-if="gruppen.length" class="grid gap-3 md:grid-cols-2">
+      <div v-for="g in gruppen" :key="g.key" class="md:col-span-2">
+        <button type="button" class="panel flex w-full items-center justify-between gap-3 p-4 text-left transition hover:-translate-y-0.5"
+                @click="setOeffnen(g.key)">
+          <span>
+            <span class="font-semibold">{{ g.setName || 'Ohne Set' }}</span>
+            <span class="ml-2 text-sm text-slate-500 dark:text-slate-400">{{ deckName(g.deckId) }}</span>
+          </span>
+          <span class="flex items-center gap-3 text-sm text-slate-500 dark:text-slate-400">
+            <span>{{ g.karten.length }} {{ g.karten.length === 1 ? 'Karte' : 'Karten' }}</span>
+            <span v-if="g.faelligeAnzahl" class="rounded-full bg-primary/10 px-2 py-0.5 font-medium text-primary">{{ g.faelligeAnzahl }} fällig</span>
+            <span class="text-base leading-none">{{ offenesSet === g.key ? '–' : '+' }}</span>
+          </span>
+        </button>
+
+        <ul v-if="offenesSet === g.key" class="mt-2 grid gap-3 rounded-xl bg-backdrop p-3 md:grid-cols-2">
+          <template v-for="c in g.karten" :key="c.id">
+            <li v-if="bearbeitetId === c.id" class="md:col-span-2">
+              <CardForm :deck-id="c.deck_id" :card="c" :sets="setsDesFachs(c.deck_id)" @saved="gespeichert" @cancel="bearbeitetId = null" />
+            </li>
+            <CardItem v-else :card="c" show-deck bearbeitbar @edit="bearbeitetId = c.id" @delete="remove(c)" />
+          </template>
+        </ul>
+      </div>
+    </div>
     <EmptyState v-else :title="cards.length ? 'Keine Karte passt zum Filter' : 'Noch keine Karten'"
       :text="cards.length ? 'Ändere die Suche oder die Filter.' : 'Öffne ein Fach, um die erste Karte anzulegen.'" />
   </section>
