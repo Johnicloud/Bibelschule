@@ -3,6 +3,7 @@ import KindBadge from '../ui/KindBadge.vue'
 import DueBadge from '../ui/DueBadge.vue'
 import BoxDots from '../ui/BoxDots.vue'
 import AppIcon from '../ui/AppIcon.vue'
+import KartenText from '../ui/KartenText.vue'
 
 defineProps({ card: Object, showDeck: Boolean, nummer: Number, bearbeitbar: Boolean })
 defineEmits(['delete', 'edit'])
@@ -20,8 +21,12 @@ defineEmits(['delete', 'edit'])
           {{ card.deck_name }}
         </span>
       </div>
-      <p class="font-medium">{{ card.front }}</p>
-      <p class="mt-0.5 text-sm text-slate-500 dark:text-slate-400">Antwort: {{ card.back }}</p>
+      <KartenText class="font-medium" :text="card.front" />
+      <div v-if="card.kind === 'classic'" class="mt-0.5 text-sm text-slate-500 dark:text-slate-400">
+        <span>Antwort:</span>
+        <KartenText :text="card.back" />
+      </div>
+      <p v-else class="mt-0.5 text-sm text-slate-500 dark:text-slate-400">Antwort: {{ card.back }}</p>
       <div class="mt-3"><BoxDots :box="card.box" /></div>
     </div>
     <div class="flex shrink-0 gap-2">

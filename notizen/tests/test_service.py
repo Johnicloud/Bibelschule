@@ -1,7 +1,7 @@
 import pytest
-from app.application.ports import BibelVerweise, KommentarRepository
-from app.application.services import NotizenService
-from app.domain.errors import InvalidInput, NotFound
+from notizen_app.application.ports import BibelVerweise, KommentarRepository
+from notizen_app.application.services import NotizenService
+from notizen_app.domain.errors import InvalidInput, NotFound
 
 
 class InMemoryRepo(KommentarRepository):

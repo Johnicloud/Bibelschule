@@ -1,7 +1,8 @@
 import pytest
-from app.application.auth_service import AuthService
-from app.application.ports import AccountRepository, SessionStore
-from app.domain.errors import InvalidInput, NotFound, Unauthorized
+from kern_app.application.auth_service import AuthService
+from kern_app.adapters.outbound.sqlite_session_store import SqliteSessionStore
+from kern_app.application.ports import AccountRepository
+from kern_app.domain.errors import InvalidInput, NotFound, Unauthorized
 
 
 class InMemoryAccounts(AccountRepository):
@@ -11,20 +12,9 @@ class InMemoryAccounts(AccountRepository):
     def save(self, a): self.d[a.id] = a
 
 
-class InMemorySessions(SessionStore):
-    def __init__(self): self.d = {}
-    def create(self, account_id):
-        token = f"token-{len(self.d)}"
-        self.d[token] = account_id
-        return token
-    def account_id_for(self, token): return self.d.get(token)
-    def delete(self, token): self.d.pop(token, None)
-    def delete_for_account(self, account_id): self.d = {t: a for t, a in self.d.items() if a != account_id}
-
-
 @pytest.fixture
-def svc():
-    return AuthService(InMemoryAccounts(), InMemorySessions())
+def svc(tmp_path):
+    return AuthService(InMemoryAccounts(), SqliteSessionStore(tmp_path / "sitzungen.db"))
 
 
 def test_create_account_and_login(svc):

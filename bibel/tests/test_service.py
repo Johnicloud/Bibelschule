@@ -1,10 +1,10 @@
 import pytest
-from app.application.ports import (DateiSpeicher, IndexRepository, PdfText, Texterkennung, VersRepository,
+from bibel_app.application.ports import (DateiSpeicher, IndexRepository, PdfText, Texterkennung, VersRepository,
                                    VerseExtractor, VerweisRepository)
-from app.application.services import BibelService
-from app.domain.bible import BOOKS, find_book
-from app.domain.errors import InvalidInput, NotFound
-from app.domain.models import Bibelindex
+from bibel_app.application.services import BibelService
+from bibel_app.domain.bible import BOOKS, find_book
+from bibel_app.domain.errors import InvalidInput, NotFound
+from bibel_app.domain.models import Bibelindex
 
 
 class InMemoryIndexRepo(IndexRepository):

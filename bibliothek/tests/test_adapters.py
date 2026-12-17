@@ -4,8 +4,8 @@ from pypdf import PdfReader
 from reportlab.lib.utils import ImageReader
 from reportlab.pdfgen import canvas
 
-from app.adapters.outbound.bild_extraktor import PypdfBildExtraktor
-from app.adapters.outbound.text_pdf_bauer import ReportlabTextPdfBauer
+from bibliothek_app.adapters.outbound.bild_extraktor import PypdfBildExtraktor
+from bibliothek_app.adapters.outbound.text_pdf_bauer import ReportlabTextPdfBauer
 
 
 def _bild_pdf(seiten: int) -> bytes:

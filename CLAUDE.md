@@ -10,18 +10,55 @@ Sprache der Oberfläche und der Texte: Deutsch.
 
 ## Regeln
 - Hexagonal: `domain` kennt nichts, `application` kennt nur Domäne und Ports, Adapter kennen die Anwendung.
-- Jeder Dienst ist ein eigener Ordner mit eigenem Dockerfile, eigenen Daten und eigener API unter `/api`.
+- Jeder Dienst ist ein eigener Ordner mit eigenem Python-Paket (`<name>_app`), eigenen Daten und eigener API unter `/api`.
+  Alle Dienste laufen zusammen in EINEM Prozess (`server/`, seit 2026-12-17): eingetragen in
+  `server/server_app/dienste.py`, geladen erst beim ersten Aufruf. Der Kern spricht weiter per HTTP mit ihnen
+  (intern `127.0.0.1:8171/<dienst>`), sein Port `ServiceGateway` ist unverändert.
+- Schwere Bibliotheken (pymupdf, pypdf, reportlab) nur in der Funktion importieren, die sie braucht, nicht oben im
+  Modul: sonst kosten sie Speicher, sobald der Dienst geladen ist, auch wenn nie eine PDF verarbeitet wird.
+- Große Datenbestände (Bibeltext, Kommentare) nicht als Ganzes in den Speicher laden, sondern abfragen (SQLite).
+- In `async def`-Routen nie blockierend arbeiten (Datei-I/O, HTTP zu einem anderen Dienst): `run_in_threadpool`.
+  Im gemeinsamen Prozess hält das sonst die ganze App an, und ein Aufruf an einen anderen Dienst wartet auf sich selbst.
 - Dienste teilen nur die Fach-ID, keine Datenbank.
 - Ereignisse an andere Dienste laufen über den Port `EventPublisher`.
 - Neue Funktion = zuerst Anwendungsfall und Test, dann Adapter, dann Oberfläche.
 - Erweitern heißt: einen Dienst hinzufügen oder einen Dienst ändern, nie den Kern oder die Oberfläche anfassen müssen.
-  Neue Dienste kommen aus `dienst-vorlage` (`./neuer-dienst.sh name "Anzeigename"`), melden sich selbst beim Kern an und
-  erscheinen über ihr Manifest (Reiter per `panel`, Kachel per `status`).
+  Neue Dienste kommen aus `dienst-vorlage` (`./neuer-dienst.sh name "Anzeigename"`, trägt sie in
+  `server/server_app/dienste.py` ein) und erscheinen über ihr Manifest (Reiter per `panel`, Kachel per `status`).
 - Daten bleiben erhalten: neue Felder mit `.get(..., Standard)` lesen, alte Felder nie ohne Migration umbenennen oder
   löschen, Speichern nur über `storage.py` (atomar + tägliche Sicherung in `backups/`).
-- Backend: Python + FastAPI. Frontend: Vue 3 + Tailwind (Hell/Dunkel), spricht nur mit dem Kern (`/api`). Start: `docker compose up --build` -> http://localhost:8170.
+- Backend: Python + FastAPI. Frontend: Vue 3 + Tailwind (Hell/Dunkel), spricht nur mit dem Kern (`/api`). Start: `docker compose up --build` -> http://localhost:8170
+  (ein Container). Ohne Docker: `cd server && DATEN=../data python -m server_app.main`. Betrieb: LXC, siehe `deploy/lxc/README.md`.
 
 ## Stand
+- [fertig, 2026-12-17] **Schlank: ein Prozess statt 18 Container** (Wunsch Nutzer: „die App sehr schmal, Umbau auf 200 MB“).
+  Vorher 1,3 GB in VM 171 (17 Python-Prozesse je ~37 MB Grundlast, Docker ~335 MB, VM-System ~250 MB), jetzt gemessen
+  58 MB nach dem Start und 93 MB nach Abfragen in allen Bereichen (Bibelsuche über alles, Kommentare, Karten, Register).
+  - `server/`: Starter (`server_app/main.py`), Dienstliste mit Datenpfaden (`dienste.py`), Lazy-Laden (`laden.py`:
+    `/api/health` und gemerkte Manifeste in `data/server/manifeste.json` beantwortet der Platzhalter selbst, ohne den Dienst
+    zu laden; ändert sich der Code eines Dienstes, gilt sein gemerktes Manifest nicht mehr), Oberfläche statt nginx
+    (`statisch.py`: vorkomprimiert, Cache-Header wie vorher). Port 8170 nach außen, 8171 nur `127.0.0.1`.
+  - Paket je Dienst umbenannt (`app` → `<name>_app`), sonst ließen sie sich nicht zusammen laden.
+  - Kern: `KERN_START_ABGLEICH=aus` (im Starter gesetzt) lässt Abgleich und Statusabfrage beim Start weg; die Übersicht fragt
+    nur Dienste mit `status`-Feldern im Manifest (die anderen lieferten ohnehin `{}`).
+  - Bibel: `SqliteVersRepository` (`verse.db`, baut sich aus `verse.json`, das weiter mitgeschrieben wird), Port
+    `BibeltextQuelle.suche_verse` (Suche in der Datenbank, Groß/Klein auch bei Umlauten). Kommentare:
+    `SqliteEintraegeRepository` (`eintraege.db`, übernimmt `eintraege.json` einmal und benennt sie in `.vor-sqlite` um),
+    Port `buecher_und_kapitel` fürs Inhaltsverzeichnis. Vorher las JEDE Kommentar-Abfrage die 32-MB-Datei (≈140 MB Spitze).
+  - pymupdf/pypdf/reportlab nur noch in den Funktionen importiert (spart ≈40 MB, solange keine PDF verarbeitet wird).
+  - `predigten` und `skripte`: Upload im Thread-Pool (blockierte sonst den Event-Loop, im gemeinsamen Prozess die ganze App).
+  - `bibliothek`: Textebene erst nach `add_page` mischen (pypdf 7, wie im pdfcreator) – der Test schlug vorher fehl.
+  - Ein `Dockerfile` und ein Dienst in `docker-compose.yml` für die Entwicklung, die Dockerfiles je Dienst,
+    `docker-compose.override.yml`, das Frontend-nginx und `deploy/proxmox/` sind weg. Betrieb: `deploy/lxc/`
+    (einrichten.sh, ausrollen.sh, systemd-Dienst).
+- [fertig, 2026-11-16, noch nicht ausgerollt] Zwei-Faktor-Anmeldung (TOTP, RFC 6238) im Kern: `domain/totp.py` (Standardbibliothek),
+  Konto-Felder `totp_geheimnis`/`totp_neu`/`totp_letzter_schritt`/`notfallcodes` (Hashes), `AuthService.zwei_faktor_*`,
+  Login mit optionalem `code` (401 mit `zweiter_faktor: true`, wenn er fehlt/falsch ist), API `/api/me/zwei-faktor/{beginnen,
+  bestaetigen,aus}`, Admin `/api/accounts/{u}/zwei-faktor-zuruecksetzen`. QR-Code als SVG über `segno` (neue Abhängigkeit,
+  reines Python). Oberfläche: Code-Feld auf der Anmeldeseite, Abschnitt „Zwei-Faktor-Anmeldung“ auf der Konto-Seite
+  (`components/ui/ZweiFaktorPanel.vue`), 8 Notfall-Codes einmal angezeigt. Tests `kern/backend/tests/test_zwei_faktor.py`.
+- [fertig, 2026-11-16] Kopfleiste: nur noch drei Gruppen (Bibelschule, Schriften, Werkzeuge), Konto-Knopf mit Kürzel.
+  Konkordanz ohne 200er-Grenze über die ganze Bibel, nach Buch gruppiert; Bibel-Regal verschwindet nach der Buchwahl.
 - [fertig] Karteikarten-Dienst (Fächer, Karten: Umdrehen, Multiple Choice, Richtig/Falsch, Fälligkeit, Webhook, Fach-Hooks)
 - [fertig] Kern: zentrale Fächerverwaltung, Dienstverzeichnis (`SERVICES`), Weiterleitung `/api/<dienst>/…`, Statusübersicht, Abgleich
 - [fertig] Lesenachweis-Dienst mit Prognose (Seiten/Kapitel, Durchgänge, Frist, Tempo der letzten 14 Tage)
@@ -1068,10 +1105,9 @@ Dozent, Semester; Foto kann Lesefehler enthalten – Kontrollliste nötig) · Fr
 - Aufgaben (Umfang eines Fachs) liegen bewusst im Kern, nicht in einem eigenen Dienst: sie gehören zum Fach selbst
   (wie der Name), nicht zu einem bestimmten Lernweg. Das Domänenmodell des Kerns wächst dadurch mit; das ist hier
   gewollt, abweichend von der sonstigen Regel „Erweitern = Dienst, nie Kern“.
-- `/api/registry` (Selbstanmeldung der Dienste) bleibt bewusst ohne Login erreichbar, da Dienste den Kern intern
-  über `http://kern:8000` ansprechen (nicht über die Oberfläche) und keine eigenen Zugangsdaten haben. War schon vor
-  dem Login offen erreichbar; das Risiko ändert sich durch den Login nicht, nur die eigentlichen Daten sind jetzt
-  geschützt. Wer die App ins offene Internet stellt, sollte das wissen.
+- `/api/registry` (Selbstanmeldung der Dienste) braucht seit 2026-12-17 eine Anmeldung: alle Dienste stehen im
+  gemeinsamen Prozess fest in `SERVICES`, Selbstanmeldung wird nicht mehr gebraucht. Offen hätte jeder ohne Anmeldung
+  einen Dienstnamen auf einen fremden Server umleiten können (Review von PR #8).
 - Neue Dienste (aus `dienst-vorlage`) binden ihre eigene Oberfläche nicht mehr mit eigenem CSS/JS, sondern über
   `/ui-kit.css` und `/ui-kit.js` vom Kern-Frontend. Absoluter Pfad genügt, weil Oberfläche und alle Dienste hinter
   einem Nginx-Origin liegen (auch im Reiter-iframe). Folgt die Seite nicht dem Hell/Dunkel-Umschalter der App

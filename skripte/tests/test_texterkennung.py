@@ -2,8 +2,8 @@ import io
 import shutil
 
 import pytest
-from app.adapters.outbound import texterkennung
-from app.adapters.outbound.texterkennung import OcrmypdfTexterkennung
+from skripte_app.adapters.outbound import texterkennung
+from skripte_app.adapters.outbound.texterkennung import OcrmypdfTexterkennung
 from pypdf import PdfReader
 
 
@@ -41,7 +41,7 @@ def test_kleines_skript_wird_am_stueck_erkannt(monkeypatch):
 
 
 def test_fehler_in_einem_stueck_bricht_ab_mit_meldung(monkeypatch):
-    from app.domain.errors import InvalidInput
+    from skripte_app.domain.errors import InvalidInput
     monkeypatch.setattr(texterkennung, "STUECK_SEITEN", 2)
 
     def kaputt(self, ein, aus):

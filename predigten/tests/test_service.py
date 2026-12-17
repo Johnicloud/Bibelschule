@@ -1,7 +1,7 @@
 import pytest
-from app.application.ports import BibelVerweise, DateiSpeicher, PredigtRepository
-from app.application.services import PredigtenService
-from app.domain.errors import InvalidInput, NotFound
+from predigten_app.application.ports import BibelVerweise, DateiSpeicher, PredigtRepository
+from predigten_app.application.services import PredigtenService
+from predigten_app.domain.errors import InvalidInput, NotFound
 
 
 class InMemoryRepo(PredigtRepository):

@@ -3,13 +3,15 @@
 // dort aber ohne zentrale Datei – hier gebündelt, damit neue Symbole nicht in jeder Komponente neu gezeichnet werden).
 const props = defineProps({ name: { type: String, required: true } })
 
+const BRILLE = 'M1.5 17a4 4 0 1 0 8 0 4 4 0 1 0-8 0zM10.5 17a4 4 0 1 0 8 0 4 4 0 1 0-8 0zM9.5 16.5h1M1.9 15.2 5 7.5c.4-1 1.1-1.5 2-1.5h.5M17.9 15.2 21 7.5c.4-1 1.1-1.5 2-1.5'
+
 const PATHS = {
   faecher: 'M12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83zM2 12a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 12M2 17a1 1 0 0 0 .58.91l8.6 3.91a2 2 0 0 0 1.65 0l8.58-3.9A1 1 0 0 0 22 17',
   karten: 'M2 7a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V7zM14 7.5l4.4-1.6a2 2 0 0 1 2.6 1.2l2.7 9.4a2 2 0 0 1-1.2 2.6L18 20.5',
   adressbuch: 'M16 11a4 4 0 1 0-8 0 4 4 0 0 0 8 0zM4 21v-1a6 6 0 0 1 6-6h4a6 6 0 0 1 6 6v1',
   lernen: 'M13 2 3 14h7l-1 8 10-12h-7l1-8z',
-  aufgaben: 'M9 11l2 2 4-4M5 5h14v14H5V5z',
-  lesenachweis: 'M3 5a2 2 0 0 1 2-2h6v18H5a2 2 0 0 1-2-2V5zM21 5a2 2 0 0 0-2-2h-6v18h6a2 2 0 0 0 2-2V5z',
+  aufgaben: 'M12 2a10 10 0 1 0 0.001 0zM8 12.5l2.5 2.5L16 9.5',
+  lesenachweis: BRILLE,
   register: 'M4 4h16v4H4V4zM4 11h16v2H4v-2zM4 16h10v2H4v-2z',
   bibelverse: 'M19 21 12 16 5 21V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z',
   uebersicht: 'M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z',
@@ -36,6 +38,9 @@ const PATHS = {
   papierkorb: 'M3 6h18M8 6V4a1 1 0 0 1 1-1h6a1 1 0 0 1 1 1v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6M10 11v6M14 11v6',
   glossar: 'M3 20h5.5a8 8 0 1 1 7 0H21',
   kommentare: 'M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8 8.5 8.5 0 0 1 4.7-7.6 8.4 8.4 0 0 1 3.8-.9h.5a8.48 8.48 0 0 1 8 8z',
+  // Brille = Symbol für „Lesen“ (Wunsch Nutzer 2026-12-01), auch für den Lesenachweis; beide Bügel zeigen in eine Richtung
+  brille: BRILLE,
+  diplom: 'M12 3 2 8l10 5 10-5-10-5zM6 10v5a6 3 0 0 0 12 0v-5M22 8v7',
 }
 
 const path = () => PATHS[props.name] || PATHS.baustein

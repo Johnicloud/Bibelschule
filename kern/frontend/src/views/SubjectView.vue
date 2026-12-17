@@ -86,10 +86,12 @@ async function saveEdit() {
   finally { speichert.value = false }
 }
 
+// Ladezeit (2026-12-01): Fach, Dienstliste und Fortschritt gleichzeitig anfragen (früher nacheinander);
+// bis das Fach da ist, steht ein Skelett statt einer leeren Seite.
 onMounted(async () => {
+  subjects.overviewOf(props.subjectId).then((o) => { overview.value = o }).catch(() => {})
   try {
     ;[subject.value, services.value] = await Promise.all([subjects.get(props.subjectId), subjects.services()])
-    loadOverview()
   } catch (e) { error.value = e.message }
 })
 </script>
@@ -151,7 +153,9 @@ onMounted(async () => {
     <div class="mt-6" role="tabpanel">
       <SubjectOverview v-if="current.name === 'uebersicht' && overview" :subject="subject" :overview="overview" :services="services"
         @go="(name) => $emit('update:tab', name)" @aktivieren="(name) => dienstAktivieren(name).then(() => $emit('update:tab', name))" />
-      <template v-else-if="current.name === 'uebersicht'" /> <!-- overview noch nicht geladen: nicht auf ExternalPanel zurückfallen -->
+      <div v-else-if="current.name === 'uebersicht'" class="grid gap-3" aria-busy="true" aria-label="Lädt …"> <!-- overview noch nicht geladen: Skelett, nicht auf ExternalPanel zurückfallen -->
+        <div v-for="n in 3" :key="n" class="panel h-20 animate-pulse opacity-60"></div>
+      </div>
       <AufgabenPanel v-else-if="current.name === 'aufgaben'" :subject-id="subjectId" @changed="loadOverview" />
       <DeckPanel v-else-if="current.name === 'karteikarten'" :subject-id="subjectId" @study="$emit('study')" @changed="loadOverview" />
       <ReadingPanel v-else-if="current.name === 'lesenachweis'" :subject-id="subjectId" @changed="loadOverview" />
@@ -159,4 +163,14 @@ onMounted(async () => {
       <ExternalPanel v-else :src="`/api/${current.name}/${current.panel}?subject=${encodeURIComponent(subjectId)}`" :title="current.label" />
     </div>
   </template>
+  <div v-else-if="!error" aria-busy="true" aria-label="Fach wird geladen …">
+    <div class="panel p-5">
+      <div class="h-8 w-2/3 max-w-xs animate-pulse rounded-lg bg-highlight"></div>
+      <div class="mt-4 h-2 animate-pulse rounded-full bg-highlight"></div>
+    </div>
+    <div class="mt-6 h-12 animate-pulse rounded-xl bg-backdrop"></div>
+    <div class="mt-6 grid gap-3">
+      <div v-for="n in 3" :key="n" class="panel h-20 animate-pulse opacity-60"></div>
+    </div>
+  </div>
 </template>

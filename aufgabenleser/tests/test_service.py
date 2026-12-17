@@ -1,7 +1,7 @@
 import pytest
-from app.application.ports import PdfText, TextKI
-from app.application.services import AufgabenLeseService
-from app.domain.errors import InvalidInput
+from aufgabenleser_app.application.ports import PdfText, TextKI
+from aufgabenleser_app.application.services import AufgabenLeseService
+from aufgabenleser_app.domain.errors import InvalidInput
 
 
 class FakePdfText(PdfText):

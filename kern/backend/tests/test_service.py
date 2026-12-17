@@ -1,7 +1,7 @@
 import pytest
-from app.application.ports import ServiceGateway, SubjectRepository
-from app.application.services import SubjectService
-from app.domain.errors import InvalidInput, NotFound
+from kern_app.application.ports import ServiceGateway, SubjectRepository
+from kern_app.application.services import SubjectService
+from kern_app.domain.errors import InvalidInput, NotFound
 
 
 class InMemoryRepo(SubjectRepository):
@@ -16,7 +16,7 @@ class FakeGateway(ServiceGateway):
     """Zwei Dienste im Speicher; 'down' simuliert einen ausgefallenen Dienst."""
     def __init__(self, names=("karteikarten", "register")):
         self._names, self.down, self.known, self.deleted = list(names), set(), {n: {} for n in names}, []
-        self.manifests = {n: {"label": n.capitalize(), "panel": None, "status": []} for n in names}
+        self.manifests = {n: {"label": n.capitalize(), "panel": None, "status": [{"key": "n", "label": "Einträge"}]} for n in names}
 
     def register(self, name, url):
         if name not in self._names:
@@ -149,7 +149,8 @@ def test_existing_subjects_of_a_service_are_adopted_not_lost(svc, gw):
 
 def test_overview_services_carry_manifest(svc):
     first = svc.services_status()[0]
-    assert first == {"name": "karteikarten", "online": True, "label": "Karteikarten", "panel": None, "fields": []}
+    assert first == {"name": "karteikarten", "online": True, "label": "Karteikarten", "panel": None,
+                     "fields": [{"key": "n", "label": "Einträge"}]}
 
 
 def test_overall_progress_is_mean_of_services_that_report_one(svc, gw):
@@ -165,7 +166,7 @@ def test_overall_progress_is_mean_of_services_that_report_one(svc, gw):
 
 def test_subject_overview_unknown_subject(svc):
     import pytest
-    from app.domain.errors import NotFound
+    from kern_app.domain.errors import NotFound
     with pytest.raises(NotFound):
         svc.subject_overview("gibt-es-nicht")
 
@@ -316,3 +317,45 @@ def test_fach_status_five_stages(svc, gw):
 
     svc.set_aufgabe_erledigt(subject.id, klausur.id, True)
     assert svc.subject_overview(subject.id)["stufe"] == "abgeschlossen"   # 100 %
+
+
+def test_services_status_is_cached_and_refreshed_in_background(gw):
+    """Mit status_ttl kommt der Dienststatus aus dem Zwischenspeicher; ein langsamer oder fehlender Dienst
+    bremst dann nicht jede Seite (Ursache der 4-s-Ladezeit, 2026-12-01)."""
+    import time as _time
+    calls = []
+    original = gw.online
+    gw.online = lambda s: (calls.append(s), original(s))[1]
+    svc = SubjectService(InMemoryRepo(), gw, status_ttl=0.05)
+    svc.services_status()
+    assert len(calls) == 2
+    svc.services_status()
+    assert len(calls) == 2                      # frisch: kein neuer Aufruf
+    gw.down.add("register")
+    _time.sleep(0.06)
+    stale = svc.services_status()               # abgelaufen: sofort alter Stand, Erneuerung läuft im Hintergrund
+    assert [s["online"] for s in stale] == [True, True]
+    for _ in range(50):
+        if not svc._status_refreshing:
+            break
+        _time.sleep(0.01)
+    assert [s["online"] for s in svc.services_status()] == [True, False]
+
+
+def test_services_status_cache_sees_new_services(gw):
+    svc = SubjectService(InMemoryRepo(), gw, status_ttl=60)
+    svc.services_status()
+    svc.register_service("vokabeln", "http://vokabeln:8000")
+    assert [s["name"] for s in svc.services_status()] == ["karteikarten", "register", "vokabeln"]
+
+
+def test_overview_fragt_nur_dienste_mit_kennzahlen(svc, gw):
+    """Ein Dienst ohne `status`-Felder im Manifest wird für die Übersicht nicht gefragt (er liefert ohnehin `{}`);
+    der gemeinsame Prozess (server/) muss ihn dafür nicht laden."""
+    svc.create_subject("Dogmatik")
+    gw.manifests["register"]["status"] = []
+    gefragt = []
+    gw.status = lambda s, i: gefragt.append(s) or {"n": 1}
+    o = svc.overview()
+    assert gefragt == ["karteikarten"]
+    assert o["subjects"][0]["status"]["register"] is None

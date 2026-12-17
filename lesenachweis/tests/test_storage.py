@@ -2,7 +2,7 @@ import tempfile
 from datetime import date
 from pathlib import Path
 
-from app.adapters.outbound.storage import atomic_write_text, daily_backup
+from lesenachweis_app.adapters.outbound.storage import atomic_write_text, daily_backup
 
 
 def test_atomic_write_replaces_and_leaves_no_temp_files():

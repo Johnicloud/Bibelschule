@@ -3,7 +3,7 @@ import { computed, inject, onMounted, ref } from 'vue'
 import AppIcon from '../ui/AppIcon.vue'
 import { BAR_CLASSES, READING_STATUS, TONE_CLASSES, formatDate, num } from '../../domain/status'
 import { fensterOeffnen } from '../../application/pdf'
-import { gemeinde as profilGemeinde, nachname as profilNachname, vorname as profilVorname } from '../../state/auth'
+import LesenachweisExportForm from './LesenachweisExportForm.vue'
 
 const props = defineProps({ task: Object, subjectName: String })
 const emit = defineEmits(['changed'])
@@ -37,9 +37,6 @@ const editError = ref('')
 const speichert = ref(false)
 
 const exportieren = ref(false)
-// Vorbelegt aus dem eigenen Profil (Konto-Seite), bleibt aber änderbar – kein Pflichtfeld.
-const exportName = ref([profilVorname.value, profilNachname.value].filter(Boolean).join(' '))
-const exportGemeinde = ref(profilGemeinde.value)
 const exportError = ref('')
 const exportLaeuft = ref(false)
 
@@ -78,16 +75,17 @@ async function removeTask() {
   await reading.remove(props.task.id)
   emit('changed')
 }
-async function exportierenAlsPdf() {
+async function exportierenAlsPdf(person) {
   exportError.value = ''
   exportLaeuft.value = true
   const fenster = fensterOeffnen()   // sofort im Klick öffnen, bevor die PDF geladen ist (siehe pdf.js)
   try {
     // Tatsächlich gelesene Seiten/Kapitel (b.done bzw. forecast.done), nicht der geplante Umfang (b.total/task.total).
-    const buecher = props.task.buecher.length
+    // Zeilen rechnet der Dienst lesenachweis (bei Kapiteln mit Bereich und „N Kapitel“), sonst wie bisher
+    const buecher = props.task.nachweis ?? (props.task.buecher.length
       ? props.task.buecher.map((b) => ({ titel: b.title, seiten: b.done }))
-      : [{ titel: props.task.title, seiten: props.task.forecast.done }]
-    await pdfcreator.lesenachweisExportieren(props.subjectName, exportName.value, exportGemeinde.value, buecher, fenster)
+      : [{ titel: props.task.title, seiten: props.task.forecast.done }])
+    await pdfcreator.lesenachweisExportieren(props.subjectName, person, buecher, fenster, props.task.title)
     exportieren.value = false
   } catch (e) { exportError.value = e.message; fenster?.close() }
   finally { exportLaeuft.value = false }
@@ -280,15 +278,8 @@ async function saveEdit() {
       </ul>
     </details>
 
-    <form v-if="!bearbeiten && exportieren" class="mt-4 grid gap-2 border-t border-highlight pt-4 sm:grid-cols-2" @submit.prevent="exportierenAlsPdf">
-      <input v-model="exportName" class="input" placeholder="Name (optional)" aria-label="Name" />
-      <input v-model="exportGemeinde" class="input" placeholder="Gemeinde (optional)" aria-label="Gemeinde" />
-      <div class="flex gap-2 sm:col-span-2">
-        <button class="btn btn-primary !py-1.5" :disabled="exportLaeuft">{{ exportLaeuft ? 'Erzeugt PDF …' : 'PDF erzeugen' }}</button>
-        <button type="button" class="btn btn-ghost !py-1.5" @click="exportieren = false">Abbrechen</button>
-        <span v-if="exportError" class="ml-1 text-sm text-rose-600 dark:text-rose-400">{{ exportError }}</span>
-      </div>
-    </form>
+    <LesenachweisExportForm v-if="!bearbeiten && exportieren" class="mt-4 border-t border-highlight pt-4"
+      :laeuft="exportLaeuft" :fehler="exportError" @erzeugen="exportierenAlsPdf" @abbrechen="exportieren = false" />
 
     <div v-if="!bearbeiten" class="mt-4 flex justify-between">
       <button class="btn btn-outline !py-1.5" @click="exportieren = true">Als PDF exportieren</button>

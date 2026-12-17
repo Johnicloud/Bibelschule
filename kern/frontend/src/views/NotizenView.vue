@@ -2,8 +2,9 @@
 import { inject, ref } from 'vue'
 import AppIcon from '../components/ui/AppIcon.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
+import { useBibeltext } from '../composables/useBibeltext'
 
-const bibel = inject('bibel')
+const bibeltext = useBibeltext()
 const notizen = inject('notizen')
 
 // Bibelstelle frei eintippen (wie bei BibelView) -> der Bibel-Dienst löst Buch/Kapitel/Vers auf, daraus
@@ -28,7 +29,7 @@ async function stelleAufrufen() {
   sucheFehler.value = ''
   sucheLaedt.value = true
   try {
-    const ergebnis = await bibel.nachschlagen(sucheText.value)
+    const ergebnis = await bibeltext.nachschlagen(sucheText.value)
     if (ergebnis.markiert == null) {
       sucheFehler.value = 'Bitte auch den Vers angeben (z. B. „Joh 3,16“, nicht nur „Joh 3“).'
       return

@@ -1,7 +1,7 @@
 import pytest
-from app.application.ports import BibelVerweise, EintraegeRepository, QuellenRepository
-from app.application.services import KommentarService
-from app.domain.errors import InvalidInput, NotFound
+from kommentare_app.application.ports import BibelVerweise, EintraegeRepository, QuellenRepository
+from kommentare_app.application.services import KommentarService
+from kommentare_app.domain.errors import InvalidInput, NotFound
 
 
 class InMemoryQuellen(QuellenRepository):
@@ -14,8 +14,11 @@ class InMemoryQuellen(QuellenRepository):
 
 class InMemoryEintraege(EintraegeRepository):
     def __init__(self): self.d = {}
+    def alle(self): return list(self.d.values())
     def zu_stelle(self, buch_index, kapitel, vers):
         return [e for e in self.d.values() if e.buch_index == buch_index and e.kapitel == kapitel and e.deckt_ab(vers)]
+    def zu_kapitel(self, buch_index, kapitel):
+        return [e for e in self.d.values() if e.buch_index == buch_index and e.kapitel == kapitel]
     def zu_quelle(self, quelle_id): return [e for e in self.d.values() if e.quelle_id == quelle_id]
     def get(self, i): return self.d.get(i)
     def save(self, e): self.d[e.id] = e
@@ -105,6 +108,39 @@ def test_zu_stelle_findet_eintrag_dessen_bereich_den_vers_einschliesst(svc):
     svc.eintrag_anlegen(q.id, "Joh", 3, 16, 18, "Auslegung.")
     assert len(svc.zu_stelle("Joh", 3, 17)) == 1
     assert svc.zu_stelle("Joh", 3, 19) == []
+
+
+def test_zu_kapitel_findet_alle_einraege_des_kapitels_unabhaengig_vom_vers(svc):
+    q = _quelle(svc)
+    svc.eintrag_anlegen(q.id, "Joh", 3, 1, 15, "Erster Teil.")
+    svc.eintrag_anlegen(q.id, "Joh", 3, 16, 21, "Zweiter Teil.")
+    svc.eintrag_anlegen(q.id, "Joh", 4, 1, 5, "Anderes Kapitel.")
+    treffer = svc.zu_kapitel("Joh", 3)
+    assert [e.vers_von for e in treffer] == [1, 16]
+
+
+def test_inhaltsverzeichnis_listet_nur_buecher_und_kapitel_mit_eintraegen(svc):
+    q = _quelle(svc)
+    svc.eintrag_anlegen(q.id, "Joh", 3, 16, 16, "Text")
+    svc.eintrag_anlegen(q.id, "Joh", 1, 1, 1, "Text")
+    svc.eintrag_anlegen(q.id, "Röm", 8, 28, 28, "Text")
+    index = svc.inhaltsverzeichnis()
+    gefunden = {buch.short: kapitel for buch, kapitel in index}
+    assert gefunden == {"Joh": [1, 3], "Röm": [8]}
+
+
+def test_inhaltsverzeichnis_ist_leer_ohne_eintraege(svc):
+    assert svc.inhaltsverzeichnis() == []
+
+
+def test_eintraege_vorschau_teilt_text_und_prueft_das_buch(svc):
+    stuecke = svc.eintraege_vorschau("Joh", "16. Erster Kommentar\n17. Zweiter Kommentar")
+    assert stuecke == [(16, 16, "Erster Kommentar"), (17, 17, "Zweiter Kommentar")]
+
+
+def test_eintraege_vorschau_lehnt_unbekanntes_buch_ab(svc):
+    with pytest.raises(InvalidInput):
+        svc.eintraege_vorschau("Xyz", "16. Text")
 
 
 def test_quelle_loeschen_entfernt_auch_ihre_eintraege_und_verweise(svc, verweise):

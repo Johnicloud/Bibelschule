@@ -1,5 +1,5 @@
-from app.adapters.inbound.api import index_out
-from app.domain.models import Bibelindex, Buchseite
+from bibel_app.adapters.inbound.api import index_out
+from bibel_app.domain.models import Bibelindex, Buchseite
 
 
 def test_index_nennt_die_kapitelzahl_je_buch():

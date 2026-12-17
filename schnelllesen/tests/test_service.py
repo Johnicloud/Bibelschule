@@ -1,7 +1,7 @@
 import pytest
-from app.application.ports import BibelQuelle, EinheitRepository
-from app.application.services import SchnelllesenService
-from app.domain.errors import InvalidInput, NotFound
+from schnelllesen_app.application.ports import BibelQuelle, EinheitRepository
+from schnelllesen_app.application.services import SchnelllesenService
+from schnelllesen_app.domain.errors import InvalidInput, NotFound
 
 
 class InMemoryRepo(EinheitRepository):

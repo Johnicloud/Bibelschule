@@ -1,7 +1,7 @@
 import pytest
-from app.application.ports import BildExtraktor, BuchRepository, DateiSpeicher, OcrKI, TextPdfBauer
-from app.application.services import BibliothekService
-from app.domain.errors import InvalidInput, NotFound
+from bibliothek_app.application.ports import BildExtraktor, BuchRepository, DateiSpeicher, OcrKI, TextPdfBauer
+from bibliothek_app.application.services import BibliothekService
+from bibliothek_app.domain.errors import InvalidInput, NotFound
 
 
 class InMemoryRepo(BuchRepository):

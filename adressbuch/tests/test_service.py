@@ -1,7 +1,7 @@
 import pytest
-from app.application.ports import DozentRepository
-from app.application.services import DozentService
-from app.domain.errors import InvalidInput, NotFound
+from adressbuch_app.application.ports import DozentRepository
+from adressbuch_app.application.services import DozentService
+from adressbuch_app.domain.errors import InvalidInput, NotFound
 
 
 class InMemoryRepo(DozentRepository):

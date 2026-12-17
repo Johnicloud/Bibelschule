@@ -1,7 +1,7 @@
 import pytest
-from app.application.ports import ItemRepository
-from app.application.services import ItemService
-from app.domain.errors import InvalidInput, NotFound
+from vorlage_app.application.ports import ItemRepository
+from vorlage_app.application.services import ItemService
+from vorlage_app.domain.errors import InvalidInput, NotFound
 
 
 class InMemoryRepo(ItemRepository):

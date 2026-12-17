@@ -1,7 +1,7 @@
 import pytest
-from app.application.ports import DeckRepository, EventPublisher
-from app.application.services import FlashcardService
-from app.domain.errors import InvalidInput, NotFound
+from karteikarten_app.application.ports import DeckRepository, EventPublisher
+from karteikarten_app.application.services import FlashcardService
+from karteikarten_app.domain.errors import InvalidInput, NotFound
 
 
 class InMemoryRepo(DeckRepository):
@@ -114,7 +114,7 @@ def test_subject_hooks(svc, events):
 
 
 def test_karte_merkt_sich_ihr_set_auch_nach_dem_speichern(svc, tmp_path):
-    from app.adapters.outbound.json_repository import JsonDeckRepository
+    from karteikarten_app.adapters.outbound.json_repository import JsonDeckRepository
     deck = svc.create_deck("Apg")
     svc.add_card(deck.id, "classic", "Frage?", "Antwort", set_name="  Fragen Apostelgeschichte ")
     svc.add_card(deck.id, "classic", "Ohne Set?", "Ja")
@@ -211,7 +211,7 @@ def test_set_loeschen_behaelt_die_karten_oder_loescht_sie_mit(svc):
 
 
 def test_sets_ueberleben_das_speichern(svc, tmp_path):
-    from app.adapters.outbound.json_repository import JsonDeckRepository
+    from karteikarten_app.adapters.outbound.json_repository import JsonDeckRepository
     deck = svc.create_deck("Apg")
     svc.create_set(deck.id, "Leer")
     repo = JsonDeckRepository(tmp_path / "decks.json")

@@ -2,19 +2,18 @@
 import { computed, inject, onMounted, ref } from 'vue'
 import AppIcon from '../components/ui/AppIcon.vue'
 import EmptyState from '../components/ui/EmptyState.vue'
+import { useBibeltext } from '../composables/useBibeltext'
 
+// Bibeltext lesen/suchen nur über die Schnittstelle useBibeltext; `bibel` bleibt für die Verwaltung der
+// hinterlegten Datei (Index, Hochladen).
 const bibel = inject('bibel')
+const bibeltext = useBibeltext()
 const kommentare = inject('kommentare')
 const index = ref(null)
 const loadError = ref('')
 const laedtHoch = ref(false)
 const hochladenFehler = ref('')
 const dateiInput = ref(null)
-
-const bearbeitetIndex = ref(null)
-const editSeite = ref('')
-const editError = ref('')
-const speichert = ref(false)
 
 // Lesen: Kapitel direkt als Text auf der Seite (keine PDF) – entweder über Bibelstelle (nachschlagen,
 // markiert einen Vers) oder über Buch/Kapitel-Auswahl zum Durchlesen.
@@ -24,6 +23,9 @@ const kapitelLaedt = ref(false)
 const gelesenesKapitel = ref(null)
 const gewaehltesBuch = ref('')
 const gewaehlteKapitelnummer = ref(1)
+// Regal + Kapitel-Leiste stehen beim ersten Öffnen offen; sobald ein Text dasteht, klappen sie hinter einem
+// Knopf ein (sonst scrollt man bei jedem Kapitel erst am ganzen Regal vorbei) – Klick auf den Knopf öffnet sie wieder.
+const auswahlOffen = ref(true)
 
 // Konkordanz/Stichwortsuche (Arbeitspaket B): durchsucht den Verstext aller Bücher, Treffer springen ins
 // gelesene Kapitel (gleiche Anzeige wie oben, nur mit dem Treffer-Vers markiert statt einer nachgeschlagenen Stelle).
@@ -48,10 +50,11 @@ async function nachschlagen() {
   sucheFehler.value = ''
   kapitelLaedt.value = true
   try {
-    const ergebnis = await bibel.nachschlagen(sucheText.value)
+    const ergebnis = await bibeltext.nachschlagen(sucheText.value)
     gelesenesKapitel.value = ergebnis
     gewaehltesBuch.value = ergebnis.buch
     gewaehlteKapitelnummer.value = ergebnis.kapitel
+    auswahlOffen.value = false
     if (ergebnis.markiert) await versWaehlen(ergebnis.markiert)
     else { ausgewaehlterVers.value = null; kommentarEintraege.value = [] }
   } catch (e) { sucheFehler.value = e.message; gelesenesKapitel.value = null }
@@ -62,11 +65,12 @@ async function kapitelLesen(buch, nummer, markierterVers = null) {
   sucheFehler.value = ''
   kapitelLaedt.value = true
   try {
-    const ergebnis = await bibel.kapitel(buch, nummer)
+    const ergebnis = await bibeltext.kapitel(buch, nummer)
     ergebnis.markiert = markierterVers
     gelesenesKapitel.value = ergebnis
     gewaehltesBuch.value = buch
     gewaehlteKapitelnummer.value = nummer
+    auswahlOffen.value = false
     if (markierterVers) await versWaehlen(markierterVers)
     else { ausgewaehlterVers.value = null; kommentarEintraege.value = [] }
   } catch (e) { sucheFehler.value = e.message }
@@ -86,7 +90,9 @@ async function suchen() {
   if (!sucheWort.value.trim()) return
   sucheFehler2.value = ''
   sucheLaedt.value = true
-  try { sucheTreffer.value = await bibel.suche(sucheWort.value) }
+  trefferBuch.value = ''
+  trefferSichtbar.value = SCHRITT
+  try { sucheTreffer.value = await bibeltext.suche(sucheWort.value) }
   catch (e) { sucheFehler2.value = e.message; sucheTreffer.value = null }
   finally { sucheLaedt.value = false }
 }
@@ -94,6 +100,24 @@ async function suchen() {
 function trefferSpringen(t) {
   kapitelLesen(t.buch, t.kapitel, t.vers)
 }
+
+// Konkordanz über die ganze Bibel (seit 2026-11-16 ohne 200er-Grenze): Treffer nach Buch gruppiert, oben eine
+// Zusammenfassung mit Buch-Chips zum Filtern; lange Listen erscheinen schrittweise („Mehr anzeigen“).
+const SCHRITT = 100
+const trefferBuch = ref('')          // '' = alle Bücher
+const trefferSichtbar = ref(SCHRITT)
+const trefferJeBuch = computed(() => {
+  const gruppen = []
+  for (const t of sucheTreffer.value || []) {
+    const letzte = gruppen[gruppen.length - 1]
+    if (letzte && letzte.buch === t.buch) letzte.anzahl++
+    else gruppen.push({ buch: t.buch, name: t.name, anzahl: 1 })
+  }
+  return gruppen
+})
+const trefferGefiltert = computed(() => (sucheTreffer.value || []).filter((t) => !trefferBuch.value || t.buch === trefferBuch.value))
+const trefferGezeigt = computed(() => trefferGefiltert.value.slice(0, trefferSichtbar.value))
+function trefferFilter(buch) { trefferBuch.value = trefferBuch.value === buch ? '' : buch; trefferSichtbar.value = SCHRITT }
 
 // Bücherregal: je Buch ein Rücken, dicker je mehr Kapitel das Buch hat (drei Stufen). Ein Klick wählt das Buch
 // (ohne schon ein Kapitel zu laden), dann das Kapitel aus der Nummernleiste, erst dann steht der Text da.
@@ -109,6 +133,13 @@ function buchWaehlen(b) {
   gewaehltesBuch.value = b.short
   gelesenesKapitel.value = null
   sucheFehler.value = ''
+}
+// Seit 2026-11-16 (Wunsch Nutzer): nach der Buchwahl verschwindet das Regal, es bleibt nur die Kapitel-Leiste
+// mit „Anderes Buch“, das das Regal wieder zeigt.
+function anderesBuch() {
+  gewaehltesBuch.value = ''
+  gelesenesKapitel.value = null
+  auswahlOffen.value = true
 }
 
 function vor() {
@@ -133,21 +164,6 @@ async function dateiGewaehlt(e) {
   finally { laedtHoch.value = false }
 }
 
-function openEdit(buch) {
-  editError.value = ''
-  editSeite.value = buch.seite ?? ''
-  bearbeitetIndex.value = buch.index
-}
-async function saveEdit(buch) {
-  editError.value = ''
-  speichert.value = true
-  try {
-    index.value = await bibel.seiteSetzen(buch.index, editSeite.value)
-    bearbeitetIndex.value = null
-  } catch (e) { editError.value = e.message }
-  finally { speichert.value = false }
-}
-
 onMounted(load)
 </script>
 
@@ -166,7 +182,7 @@ onMounted(load)
       <div>
         <p class="font-semibold">{{ index.dateiname || 'Noch keine Bibel hinterlegt' }}</p>
         <p v-if="index.dateiname" class="text-sm text-slate-500 dark:text-slate-400">
-          <a :href="bibel.dateiUrl()" target="_blank" class="text-primary hover:underline">PDF öffnen</a>
+          <a :href="bibeltext.pdfUrl()" target="_blank" class="text-primary hover:underline">PDF öffnen</a>
         </p>
       </div>
       <label class="btn btn-outline inline-flex cursor-pointer">
@@ -198,28 +214,40 @@ onMounted(load)
       </form>
       <p v-if="sucheFehler" class="mt-3 text-sm text-rose-600 dark:text-rose-400">{{ sucheFehler }}</p>
 
-      <div v-for="r in regale" :key="r.titel" class="mt-6">
-        <p class="mb-2 text-sm font-medium text-slate-500 dark:text-slate-400">{{ r.titel }}</p>
-        <div class="flex items-end gap-0.5 overflow-x-auto border-b-8 border-amber-900/70 px-1 pt-3 dark:border-amber-800/70">
-          <button v-for="b in r.buecher" :key="b.index" type="button" :title="`${b.name} – ${b.kapitel_gesamt} Kapitel`"
-            :aria-label="`${b.name}, ${b.kapitel_gesamt} Kapitel`" :aria-pressed="gewaehltesBuch === b.short"
-            class="flex shrink-0 items-start justify-center rounded-t-sm pt-2 text-[11px] font-medium text-white shadow-sm transition hover:-translate-y-1"
-            :class="[RUECKEN[dicke(b)], r.farbe, gewaehltesBuch === b.short ? '-translate-y-2 ring-2 ring-amber-400' : '']"
-            @click="buchWaehlen(b)">
-            <span class="whitespace-nowrap [writing-mode:vertical-rl]">{{ b.name }}</span>
-          </button>
-        </div>
-      </div>
+      <button v-if="gelesenesKapitel && !auswahlOffen" type="button"
+              class="btn btn-outline mt-6 inline-flex items-center gap-2" @click="auswahlOffen = true">
+        <AppIcon name="brille" class="h-4 w-4" />
+        {{ gelesenesKapitel.name }} {{ gelesenesKapitel.kapitel }}
+        <AppIcon name="chevron" class="h-4 w-4 opacity-60" />
+      </button>
 
-      <div v-if="gewaehltesBuchInfo" class="mt-6">
-        <p class="mb-2 text-sm font-medium">{{ gewaehltesBuchInfo.name }} – Kapitel wählen</p>
-        <div class="flex flex-wrap gap-1.5">
-          <button v-for="n in gewaehltesBuchInfo.kapitel_gesamt" :key="n" type="button"
-            class="btn !h-9 !min-w-9 !px-2 !py-0 text-sm tabular-nums"
-            :class="gelesenesKapitel && gelesenesKapitel.buch === gewaehltesBuch && gelesenesKapitel.kapitel === n ? 'btn-primary' : 'btn-outline'"
-            :disabled="kapitelLaedt" @click="kapitelLesen(gewaehltesBuch, n)">{{ n }}</button>
+      <template v-else>
+        <div v-for="r in (gewaehltesBuchInfo ? [] : regale)" :key="r.titel" class="mt-6">
+          <p class="mb-2 text-sm font-medium text-slate-500 dark:text-slate-400">{{ r.titel }}</p>
+          <div class="flex items-end gap-0.5 overflow-x-auto border-b-8 border-amber-900/70 px-1 pt-3 dark:border-amber-800/70">
+            <button v-for="b in r.buecher" :key="b.index" type="button" :title="`${b.name} – ${b.kapitel_gesamt} Kapitel`"
+              :aria-label="`${b.name}, ${b.kapitel_gesamt} Kapitel`" :aria-pressed="gewaehltesBuch === b.short"
+              class="flex shrink-0 items-start justify-center rounded-t-sm pt-2 text-[11px] font-medium text-white shadow-sm transition hover:-translate-y-1"
+              :class="[RUECKEN[dicke(b)], r.farbe, gewaehltesBuch === b.short ? '-translate-y-2 ring-2 ring-amber-400' : '']"
+              @click="buchWaehlen(b)">
+              <span class="whitespace-nowrap [writing-mode:vertical-rl]">{{ b.name }}</span>
+            </button>
+          </div>
         </div>
-      </div>
+
+        <div v-if="gewaehltesBuchInfo" class="mt-6">
+          <div class="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <p class="text-sm font-medium">{{ gewaehltesBuchInfo.name }} – Kapitel wählen</p>
+            <button type="button" class="btn btn-outline !py-1.5 text-sm" @click="anderesBuch">Anderes Buch</button>
+          </div>
+          <div class="flex flex-wrap gap-1.5">
+            <button v-for="n in gewaehltesBuchInfo.kapitel_gesamt" :key="n" type="button"
+              class="btn !h-9 !min-w-9 !px-2 !py-0 text-sm tabular-nums"
+              :class="gelesenesKapitel && gelesenesKapitel.buch === gewaehltesBuch && gelesenesKapitel.kapitel === n ? 'btn-primary' : 'btn-outline'"
+              :disabled="kapitelLaedt" @click="kapitelLesen(gewaehltesBuch, n)">{{ n }}</button>
+          </div>
+        </div>
+      </template>
 
       <div v-if="gelesenesKapitel" class="mt-6">
         <div class="mb-4 flex items-center justify-between gap-3">
@@ -235,32 +263,54 @@ onMounted(load)
         <p v-if="gelesenesKapitel.verse.length === 0" class="text-sm text-slate-500 dark:text-slate-400">
           Für dieses Kapitel ist noch kein Verstext eingelesen.
         </p>
-        <p v-else class="font-serif text-lg leading-[2.1] text-slate-800 dark:text-slate-200">
-          <span v-for="v in gelesenesKapitel.verse" :key="v.id"
-                :class="v.vers === gelesenesKapitel.markiert ? 'rounded bg-primary/15 px-1 py-0.5 ring-1 ring-primary/30' : ''">
-            <sup class="mr-0.5 cursor-pointer font-sans text-xs font-semibold text-primary hover:underline"
-                 :title="`Kommentare zu Vers ${v.vers}`" @click="versWaehlen(v.vers)">{{ v.vers }}</sup>{{ v.text }}{{ ' ' }}
-          </span>
-        </p>
 
-        <div v-if="ausgewaehlterVers" class="mt-6 border-t border-slate-200 pt-4 dark:border-slate-700">
-          <h4 class="text-sm font-semibold">
-            Kommentare zu {{ gelesenesKapitel.name }} {{ gewaehlteKapitelnummer }},{{ ausgewaehlterVers }}
-          </h4>
-          <p v-if="kommentareLaedt" class="mt-2 text-sm text-slate-500 dark:text-slate-400">Lädt …</p>
-          <p v-else-if="kommentareFehler" class="mt-2 text-sm text-rose-600 dark:text-rose-400">{{ kommentareFehler }}</p>
-          <p v-else-if="!kommentarEintraege.length" class="mt-2 text-sm text-slate-500 dark:text-slate-400">
-            Noch kein Kommentar zu diesem Vers hinterlegt.
+        <div v-else class="grid gap-6" :class="ausgewaehlterVers ? 'lg:grid-cols-[1fr_380px]' : ''">
+          <p class="font-serif text-lg leading-[2.1] text-slate-800 dark:text-slate-200">
+            <template v-for="v in gelesenesKapitel.verse" :key="v.id">
+              <span v-if="v.ueberschrift || v.parallelstellen?.length" class="mb-1 mt-4 block font-sans first:mt-0">
+                <span v-if="v.ueberschrift" class="block text-sm font-semibold italic">{{ v.ueberschrift }}</span>
+                <span v-if="v.parallelstellen?.length" class="block text-xs text-slate-500 dark:text-slate-400">
+                  <template v-for="(p, i) in v.parallelstellen" :key="p">
+                    <button type="button" class="underline decoration-dotted hover:text-primary" @click="bibeltext.oeffneBibelstelle(p)">{{ p }}</button><span v-if="i < v.parallelstellen.length - 1">; </span>
+                  </template>
+                </span>
+              </span>
+              <span :class="v.vers === gelesenesKapitel.markiert || v.vers === ausgewaehlterVers ? 'rounded bg-primary/15 px-1 py-0.5 ring-1 ring-primary/30' : ''">
+                <sup class="mr-0.5 cursor-pointer font-sans text-xs font-semibold text-primary hover:underline"
+                     :title="`Kommentare zu Vers ${v.vers}`" @click="versWaehlen(v.vers)">{{ v.vers }}</sup>{{ v.text }}{{ ' ' }}
+              </span>
+            </template>
           </p>
-          <ul v-else class="mt-2 grid gap-2">
-            <li v-for="e in kommentarEintraege" :key="e.id" class="rounded-lg bg-backdrop p-3 text-sm">
-              <p class="font-medium text-primary">
-                {{ e.quelle_titel }}<span v-if="e.quelle_sprache && e.quelle_sprache !== 'de'" class="ml-1 opacity-70">({{ e.quelle_sprache }})</span>
-                <span class="font-normal opacity-70"> · {{ e.buch_name }} {{ e.kapitel }},{{ e.vers_von }}<span v-if="e.vers_bis !== e.vers_von">–{{ e.vers_bis }}</span></span>
-              </p>
-              <p class="mt-1 whitespace-pre-line">{{ e.text }}</p>
-            </li>
-          </ul>
+
+          <div v-if="ausgewaehlterVers" class="lg:sticky lg:top-6 lg:max-h-[calc(100vh-3rem)] lg:self-start lg:overflow-y-auto
+                      lg:border-l lg:border-slate-200 lg:pl-6 lg:dark:border-slate-700
+                      max-lg:mt-2 max-lg:border-t max-lg:border-slate-200 max-lg:pt-4 max-lg:dark:border-slate-700">
+            <div class="mb-2 flex items-center justify-between gap-3">
+              <h4 class="text-sm font-semibold">
+                Kommentare zu {{ gelesenesKapitel.name }} {{ gewaehlteKapitelnummer }},{{ ausgewaehlterVers }}
+              </h4>
+              <button type="button" class="shrink-0 text-sm text-primary hover:underline" @click="ausgewaehlterVers = null">
+                Weiterlesen
+              </button>
+            </div>
+            <p v-if="kommentareLaedt" class="mt-2 text-sm text-slate-500 dark:text-slate-400">Lädt …</p>
+            <p v-else-if="kommentareFehler" class="mt-2 text-sm text-rose-600 dark:text-rose-400">{{ kommentareFehler }}</p>
+            <p v-else-if="!kommentarEintraege.length" class="mt-2 text-sm text-slate-500 dark:text-slate-400">
+              Noch kein Kommentar zu diesem Vers hinterlegt.
+            </p>
+            <ul v-else class="mt-2 grid gap-2">
+              <li v-for="e in kommentarEintraege" :key="e.id" class="rounded-lg bg-backdrop p-3 text-sm">
+                <p class="font-medium text-primary">
+                  {{ e.quelle_titel }}<span v-if="e.quelle_sprache && e.quelle_sprache !== 'de'" class="ml-1 opacity-70">({{ e.quelle_sprache }})</span>
+                  <span class="font-normal opacity-70"> · {{ e.buch_name }} {{ e.kapitel }},{{ e.vers_von }}<span v-if="e.vers_bis !== e.vers_von">–{{ e.vers_bis }}</span></span>
+                </p>
+                <p class="mt-1 whitespace-pre-line">{{ e.text }}</p>
+              </li>
+            </ul>
+            <button type="button" class="mt-4 text-sm text-primary hover:underline" @click="ausgewaehlterVers = null">
+              Weiterlesen ↓
+            </button>
+          </div>
         </div>
       </div>
     </div>
@@ -279,8 +329,20 @@ onMounted(load)
       <p v-if="sucheTreffer && sucheTreffer.length === 0" class="mt-4 text-sm text-slate-500 dark:text-slate-400">
         Keine Fundstelle für „{{ sucheWort }}“.
       </p>
-      <ul v-else-if="sucheTreffer" class="mt-4 space-y-2">
-        <li v-for="t in sucheTreffer" :key="t.stelle">
+      <template v-else-if="sucheTreffer">
+        <p class="mt-4 text-sm text-slate-500 dark:text-slate-400">
+          {{ sucheTreffer.length.toLocaleString('de-DE') }} Fundstellen in {{ trefferJeBuch.length }}
+          {{ trefferJeBuch.length === 1 ? 'Buch' : 'Büchern' }} der ganzen Bibel. Buch antippen zum Filtern.
+        </p>
+        <div class="mt-2 flex flex-wrap gap-1.5">
+          <button v-for="g in trefferJeBuch" :key="g.buch" type="button"
+            class="rounded-full border px-2.5 py-0.5 text-xs transition"
+            :class="trefferBuch === g.buch ? 'border-primary bg-primary text-white' : 'border-highlight hover:bg-backdrop'"
+            @click="trefferFilter(g.buch)">{{ g.name }} <span class="opacity-70">{{ g.anzahl }}</span></button>
+        </div>
+      </template>
+      <ul v-if="sucheTreffer && sucheTreffer.length" class="mt-4 space-y-2">
+        <li v-for="t in trefferGezeigt" :key="t.stelle">
           <button type="button" class="w-full rounded-lg p-2 text-left hover:bg-slate-100 dark:hover:bg-slate-800"
                   @click="trefferSpringen(t)">
             <span class="font-medium text-primary">{{ t.name }} {{ t.kapitel }},{{ t.vers }}</span>
@@ -288,38 +350,10 @@ onMounted(load)
           </button>
         </li>
       </ul>
+      <button v-if="trefferGefiltert.length > trefferSichtbar" type="button" class="btn btn-outline mt-3"
+              @click="trefferSichtbar += SCHRITT">
+        Mehr anzeigen ({{ (trefferGefiltert.length - trefferSichtbar).toLocaleString('de-DE') }} weitere)
+      </button>
     </div>
-  </template>
-
-  <template v-if="index && index.dateiname">
-    <h2 class="mb-3 mt-8 text-lg font-semibold">Bücher und ihre Seite</h2>
-    <p class="mb-4 text-sm text-slate-500 dark:text-slate-400">
-      Automatisch erkannte Seiten sind ein Vorschlag aus dem Inhaltsverzeichnis der PDF – bitte stichprobenartig
-      prüfen. Fehlende oder falsche Seiten lassen sich hier von Hand eintragen.
-    </p>
-    <ul class="grid items-start gap-2 sm:grid-cols-2 lg:grid-cols-3">
-      <li v-for="b in index.buecher" :key="b.index" class="panel min-w-0 p-3">
-        <div v-if="bearbeitetIndex !== b.index" class="flex items-center justify-between gap-2">
-          <div class="min-w-0">
-            <p class="truncate font-medium">{{ b.name }}</p>
-            <p class="text-sm text-slate-500 dark:text-slate-400">
-              <span v-if="b.seite != null">Seite {{ b.seite }}<span v-if="b.erkannt"> (erkannt)</span></span>
-              <span v-else class="opacity-60">Keine Seite</span>
-            </p>
-          </div>
-          <button class="btn btn-ghost !p-1.5 shrink-0" :aria-label="`Seite für ${b.name} eintragen`" @click="openEdit(b)">
-            <AppIcon name="stift" class="h-3.5 w-3.5" />
-          </button>
-        </div>
-        <form v-else class="grid gap-2" @submit.prevent="saveEdit(b)">
-          <input v-model="editSeite" type="number" min="1" class="input" placeholder="Seite" :aria-label="`Seite für ${b.name}`" />
-          <div class="flex gap-2">
-            <button class="btn btn-primary !py-1.5" :disabled="speichert">{{ speichert ? 'Speichert …' : 'Speichern' }}</button>
-            <button type="button" class="btn btn-ghost !py-1.5" @click="bearbeitetIndex = null">Abbrechen</button>
-          </div>
-          <p v-if="editError" class="text-sm text-rose-600 dark:text-rose-400">{{ editError }}</p>
-        </form>
-      </li>
-    </ul>
   </template>
 </template>

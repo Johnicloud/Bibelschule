@@ -7,10 +7,11 @@ import AppIcon from '../components/ui/AppIcon.vue'
 defineEmits(['open-subject'])
 const subjects = inject('subjects')
 const list = ref([])
+const geladen = ref(false)
 const anlegen = ref(false)
 const error = ref('')
 
-async function load() { list.value = await subjects.list() }
+async function load() { try { list.value = await subjects.list() } finally { geladen.value = true } }
 function angelegt() { anlegen.value = false; load() }
 async function rename(subject) {
   const next = prompt('Neuer Name des Fachs', subject.name)
@@ -41,7 +42,10 @@ onMounted(load)
   </section>
   <p v-if="error" class="mt-2 text-sm text-error">{{ error }}</p>
 
-  <ul v-if="list.length" class="mt-6 grid gap-4 sm:grid-cols-2">
+  <ul v-if="!geladen" class="mt-6 grid gap-4 sm:grid-cols-2" aria-busy="true" aria-label="Fächer werden geladen …">
+    <li v-for="n in 4" :key="n" class="panel h-36 animate-pulse opacity-60"></li>
+  </ul>
+  <ul v-else-if="list.length" class="mt-6 grid gap-4 sm:grid-cols-2">
     <li v-for="s in list" :key="s.id" class="panel flex flex-col p-5">
       <div class="flex items-start justify-between gap-2">
         <button class="text-left text-xl font-semibold hover:text-primary" @click="$emit('open-subject', s.id)">

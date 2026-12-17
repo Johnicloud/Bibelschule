@@ -1,6 +1,6 @@
 import io
 
-from app.adapters.outbound.verse_extractor import PyMuPdfVerseExtractor
+from bibel_app.adapters.outbound.verse_extractor import PyMuPdfVerseExtractor
 
 _SEITENBREITE, _SEITENHOEHE = 400, 500
 _KOERPER = "Helvetica"
@@ -258,7 +258,7 @@ def test_zeilenumbruch_mit_bindestrich_wird_ohne_leerzeichen_zusammengefuegt():
 def test_ligaturen_werden_ersetzt():
     # Reportlabs Standardschrift kann die Ligatur "ﬁ" nicht selbst darstellen – die Spans direkt aufbauen
     # statt über eine echte PDF, um nur die Ersetzung in `_zeile_aus_spans` zu prüfen.
-    from app.adapters.outbound.verse_extractor import _zeile_aus_spans
+    from bibel_app.adapters.outbound.verse_extractor import _zeile_aus_spans
     spans = [{"text": "Dieser ﬁndet zuerst seinen Bruder.", "font": _KOERPER, "size": _KOERPERGROESSE}]
     zeile = _zeile_aus_spans(spans, _KOERPERGROESSE)
     assert zeile.text == "Dieser findet zuerst seinen Bruder."

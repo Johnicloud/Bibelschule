@@ -76,7 +76,8 @@ async function formularExportieren(a) {
   try {
     // Tatsächlich gelesene Seiten (b.done), wie beim Export im Reiter Lesenachweis
     const buecher = p.buecher.length ? p.buecher.map((b) => ({ titel: b.title, seiten: b.done })) : [{ titel: p.title, seiten: p.forecast.done }]
-    await pdfcreator.lesenachweisExportieren(fachName.value, [profilVorname.value, profilNachname.value].filter(Boolean).join(' '), profilGemeinde.value, buecher, fenster)
+    await pdfcreator.lesenachweisExportieren(fachName.value,
+      { vorname: profilVorname.value, nachname: profilNachname.value, gemeinde: profilGemeinde.value }, buecher, fenster)
   } catch (e) { exportFehler.value = e.message; fenster?.close() }
 }
 async function gespeichert() { anlegen.value = false; bearbeitetId.value = null; await refresh() }

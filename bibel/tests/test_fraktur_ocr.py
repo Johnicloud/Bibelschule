@@ -2,8 +2,8 @@ import io
 import shutil
 
 import pytest
-from app.adapters.outbound import fraktur_ocr
-from app.adapters.outbound.fraktur_ocr import OcrmypdfFrakturTexterkennung
+from bibel_app.adapters.outbound import fraktur_ocr
+from bibel_app.adapters.outbound.fraktur_ocr import OcrmypdfFrakturTexterkennung
 from pypdf import PdfReader
 
 
@@ -58,7 +58,7 @@ def test_kleines_dokument_wird_am_stueck_erkannt(monkeypatch):
 
 
 def test_fehler_in_einem_stueck_bricht_ab_mit_meldung(monkeypatch):
-    from app.domain.errors import InvalidInput
+    from bibel_app.domain.errors import InvalidInput
     monkeypatch.setattr(fraktur_ocr, "STUECK_SEITEN", 2)
 
     def kaputt(self, ein, aus):

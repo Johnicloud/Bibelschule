@@ -2,11 +2,11 @@ import io
 import zipfile
 
 import pytest
-from app.adapters.inbound.api import create_app
-from app.adapters.outbound.datei_leser import DateiLeserAdapter
-from app.application.services import SkriptService
-from app.domain.dateitypen import art, kann_fragen, media_type
-from app.domain.errors import InvalidInput
+from skripte_app.adapters.inbound.api import create_app
+from skripte_app.adapters.outbound.datei_leser import DateiLeserAdapter
+from skripte_app.application.services import SkriptService
+from skripte_app.domain.dateitypen import art, kann_fragen, media_type
+from skripte_app.domain.errors import InvalidInput
 from fastapi.testclient import TestClient
 from tests.test_service import InMemoryDateien, InMemoryRepo
 

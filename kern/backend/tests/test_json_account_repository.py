@@ -1,8 +1,8 @@
 import tempfile
 from pathlib import Path
 
-from app.adapters.outbound.json_account_repository import JsonAccountRepository
-from app.domain.models import Account
+from kern_app.adapters.outbound.json_account_repository import JsonAccountRepository
+from kern_app.domain.models import Account
 
 
 def repo():

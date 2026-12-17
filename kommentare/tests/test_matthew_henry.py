@@ -1,4 +1,4 @@
-from app.adapters.outbound.matthew_henry import alle_eintraege, eintraege_aus_kapitel, usfm
+from kommentare_app.adapters.outbound.matthew_henry import alle_eintraege, eintraege_aus_kapitel, usfm
 
 
 def _kapitel_json(eintraege):

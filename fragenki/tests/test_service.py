@@ -1,7 +1,7 @@
 import pytest
-from app.application.ports import BibelQuelle, TextKI
-from app.application.services import FragenKiService
-from app.domain.errors import InvalidInput
+from fragenki_app.application.ports import BibelQuelle, TextKI
+from fragenki_app.application.services import FragenKiService
+from fragenki_app.domain.errors import InvalidInput
 
 
 class FakeBibel(BibelQuelle):

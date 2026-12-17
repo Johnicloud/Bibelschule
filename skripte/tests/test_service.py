@@ -1,7 +1,7 @@
 import pytest
-from app.application.ports import DateiSpeicher, SkriptRepository
-from app.application.services import MAX_BYTES, SkriptService
-from app.domain.errors import InvalidInput, NotFound
+from skripte_app.application.ports import DateiSpeicher, SkriptRepository
+from skripte_app.application.services import MAX_BYTES, SkriptService
+from skripte_app.domain.errors import InvalidInput, NotFound
 
 
 class InMemoryRepo(SkriptRepository):

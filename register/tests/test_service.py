@@ -1,7 +1,7 @@
 import pytest
-from app.application.ports import EventPublisher, RegisterRepository
-from app.application.services import RegisterService
-from app.domain.errors import InvalidInput, NotFound
+from register_app.application.ports import EventPublisher, RegisterRepository
+from register_app.application.services import RegisterService
+from register_app.domain.errors import InvalidInput, NotFound
 
 
 class InMemoryRepo(RegisterRepository):
@@ -192,7 +192,7 @@ def test_set_location_updates_or_clears_without_touching_refs(svc, orte):
 
 
 def test_migrate_legacy_moves_old_names_and_places_into_registers(svc):
-    from app.domain.models import RegisterEntry
+    from register_app.domain.models import RegisterEntry
     for kind, name in [("person", "Abraham"), ("place", "Ur"), ("person", "Sara"), ("", "Rätsel")]:
         svc.repo.save(RegisterEntry(subject_id="f", register_id="", name=name, legacy_kind=kind))
     assert svc.migrate_legacy() == 4

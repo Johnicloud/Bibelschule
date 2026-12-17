@@ -5,7 +5,7 @@ import ReadingSummary from './ReadingSummary.vue'
 import EmptyState from '../ui/EmptyState.vue'
 import AppIcon from '../ui/AppIcon.vue'
 import { fensterOeffnen } from '../../application/pdf'
-import { gemeinde as profilGemeinde, nachname as profilNachname, vorname as profilVorname } from '../../state/auth'
+import LesenachweisExportForm from './LesenachweisExportForm.vue'
 
 const props = defineProps({ subjectId: String })
 const emit = defineEmits(['changed'])
@@ -25,9 +25,6 @@ const buecher = ref([{ title: '', total: '' }])
 
 const subjectName = ref('')
 const exportieren = ref(false)
-// Vorbelegt aus dem eigenen Profil (Konto-Seite), bleibt aber änderbar – kein Pflichtfeld.
-const exportName = ref([profilVorname.value, profilNachname.value].filter(Boolean).join(' '))
-const exportGemeinde = ref(profilGemeinde.value)
 const exportError = ref('')
 const exportLaeuft = ref(false)
 
@@ -40,16 +37,17 @@ async function load() {
   catch (e) { loadError.value = e.message }
 }
 async function refresh() { await load(); emit('changed') }
-async function exportierenAlsPdf() {
+async function exportierenAlsPdf(person) {
   exportError.value = ''
   exportLaeuft.value = true
   const fenster = fensterOeffnen()   // sofort im Klick öffnen, bevor die PDF geladen ist (siehe pdf.js)
   try {
     // Tatsächlich gelesene Seiten/Kapitel (b.done bzw. forecast.done), nicht der geplante Umfang (b.total/t.total).
-    const alleBuecher = tasks.value.flatMap((t) => t.buecher.length
+    // Bei Kapiteln liefert der Dienst die Zeilen mit Bereich und „N Kapitel“ (t.nachweis), sonst wie bisher.
+    const alleBuecher = tasks.value.flatMap((t) => t.nachweis ?? (t.buecher.length
       ? t.buecher.map((b) => ({ titel: b.title, seiten: b.done }))
-      : [{ titel: t.title, seiten: t.forecast.done }])
-    await pdfcreator.lesenachweisExportieren(subjectName.value, exportName.value, exportGemeinde.value, alleBuecher, fenster)
+      : [{ titel: t.title, seiten: t.forecast.done }]))
+    await pdfcreator.lesenachweisExportieren(subjectName.value, person, alleBuecher, fenster)
     exportieren.value = false
   } catch (e) { exportError.value = e.message; fenster?.close() }
   finally { exportLaeuft.value = false }
@@ -85,14 +83,9 @@ onMounted(load)
     </div>
   </div>
 
-  <section v-if="exportieren" class="panel mb-4 grid gap-3 p-4 sm:grid-cols-2">
-    <input v-model="exportName" class="input" placeholder="Name (optional)" aria-label="Name" />
-    <input v-model="exportGemeinde" class="input" placeholder="Gemeinde (optional)" aria-label="Gemeinde" />
-    <div class="flex gap-2 sm:col-span-2">
-      <button class="btn btn-primary" :disabled="exportLaeuft" @click="exportierenAlsPdf">{{ exportLaeuft ? 'Erzeugt PDF …' : 'PDF erzeugen' }}</button>
-      <button type="button" class="btn btn-ghost" @click="exportieren = false">Abbrechen</button>
-      <span v-if="exportError" class="ml-1 text-sm text-rose-600 dark:text-rose-400">{{ exportError }}</span>
-    </div>
+  <section v-if="exportieren" class="panel mb-4 p-4">
+    <LesenachweisExportForm :laeuft="exportLaeuft" :fehler="exportError"
+      @erzeugen="exportierenAlsPdf" @abbrechen="exportieren = false" />
   </section>
 
   <form v-if="anlegen" class="panel mb-4 grid gap-3 p-4 sm:grid-cols-6" @submit.prevent="add">

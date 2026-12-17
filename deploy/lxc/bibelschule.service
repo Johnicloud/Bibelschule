@@ -1,0 +1,26 @@
+# Die ganze Bibelschule als ein Dienst (deploy/lxc/README.md). Installiert von einrichten.sh.
+[Unit]
+Description=Bibelschule (Kern, alle Dienste, Oberfläche in einem Prozess)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=bibelschule
+Group=bibelschule
+WorkingDirectory=/opt/bibelschule/code/server
+EnvironmentFile=/etc/bibelschule/umgebung
+# Python und glibc: wenige Speicher-Arenen statt einer je Thread (viele Threads, kleiner Prozess)
+Environment=MALLOC_ARENA_MAX=2 PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+ExecStart=/opt/bibelschule/venv/bin/python -m server_app.main
+Restart=on-failure
+RestartSec=3
+TimeoutStopSec=20
+# Nur die Daten sind beschreibbar, der Code nicht
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/srv/bibelschule/data
+
+[Install]
+WantedBy=multi-user.target
