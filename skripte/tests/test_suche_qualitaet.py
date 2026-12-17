@@ -1,12 +1,12 @@
 import io
 
 import pytest
-from app.adapters.inbound.api import create_app
-from app.adapters.outbound.datei_leser import DateiLeserAdapter
-from app.application.services import SkriptService
-from app.domain.errors import InvalidInput
-from app.domain.qualitaet import seitenqualitaet
-from app.domain.suche import finde, suchwoerter
+from skripte_app.adapters.inbound.api import create_app
+from skripte_app.adapters.outbound.datei_leser import DateiLeserAdapter
+from skripte_app.application.services import SkriptService
+from skripte_app.domain.errors import InvalidInput
+from skripte_app.domain.qualitaet import seitenqualitaet
+from skripte_app.domain.suche import finde, suchwoerter
 from fastapi.testclient import TestClient
 from tests.test_service import InMemoryDateien, InMemoryRepo
 

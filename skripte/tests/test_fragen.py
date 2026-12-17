@@ -2,10 +2,10 @@ import io
 import zipfile
 
 import pytest
-from app.adapters.outbound.datei_leser import DateiLeserAdapter
-from app.application.services import SkriptService
-from app.domain.errors import InvalidInput
-from app.domain.fragen import fragen_erkennen
+from skripte_app.adapters.outbound.datei_leser import DateiLeserAdapter
+from skripte_app.application.services import SkriptService
+from skripte_app.domain.errors import InvalidInput
+from skripte_app.domain.fragen import fragen_erkennen
 from tests.test_service import InMemoryDateien, InMemoryRepo
 
 

@@ -1,8 +1,8 @@
 import pytest
-from app.application.auth_service import AuthService
-from app.adapters.outbound.sqlite_session_store import SqliteSessionStore
-from app.application.ports import AccountRepository
-from app.domain.errors import InvalidInput, NotFound, Unauthorized
+from kern_app.application.auth_service import AuthService
+from kern_app.adapters.outbound.sqlite_session_store import SqliteSessionStore
+from kern_app.application.ports import AccountRepository
+from kern_app.domain.errors import InvalidInput, NotFound, Unauthorized
 
 
 class InMemoryAccounts(AccountRepository):

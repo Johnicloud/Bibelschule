@@ -1,8 +1,8 @@
 import pytest
-from app.application.ports import DateiSpeicher, PdfRenderer, TextKI, VorlageRepository
-from app.application.services import PdfService
-from app.domain.errors import InvalidInput, NotFound
-from app.domain.standard_vorlage import STANDARD_VORLAGE_ID, standard_vorlage
+from pdfcreator_app.application.ports import DateiSpeicher, PdfRenderer, TextKI, VorlageRepository
+from pdfcreator_app.application.services import PdfService
+from pdfcreator_app.domain.errors import InvalidInput, NotFound
+from pdfcreator_app.domain.standard_vorlage import STANDARD_VORLAGE_ID, standard_vorlage
 
 
 class InMemoryVorlagen(VorlageRepository):
@@ -135,7 +135,7 @@ def test_titel_geht_an_den_renderer(svc, renderer):
 
 
 def test_dateiname_behaelt_umlaute_und_entfernt_problemzeichen():
-    from app.application.services import dateiname
+    from pdfcreator_app.application.services import dateiname
     assert dateiname("Römerbrief – Lesenachweis Übung 1/2: „Kap.“ *neu*?") == \
         "Römerbrief – Lesenachweis Übung 1 2 „Kap.“ neu.pdf"
     assert dateiname("Apostelgeschichte – Lesenachweis (alles)") == "Apostelgeschichte – Lesenachweis (alles).pdf"
@@ -145,7 +145,7 @@ def test_dateiname_behaelt_umlaute_und_entfernt_problemzeichen():
 def test_api_setzt_dateinamen_mit_umlauten(svc):
     from urllib.parse import unquote
 
-    from app.adapters.inbound.api import create_app
+    from pdfcreator_app.adapters.inbound.api import create_app
     from fastapi.testclient import TestClient
     antwort = TestClient(create_app(svc)).post(f"/api/vorlagen/{STANDARD_VORLAGE_ID}/fuellen",
                                                json={"werte": {}, "titel": "Römerbrief – Lesenachweis Übung"})

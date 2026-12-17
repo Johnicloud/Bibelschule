@@ -1,9 +1,9 @@
 from datetime import date
 
 import pytest
-from app.application.ports import EventPublisher, ReadingRepository
-from app.application.services import ReadingService
-from app.domain.errors import InvalidInput, NotFound
+from lesenachweis_app.application.ports import EventPublisher, ReadingRepository
+from lesenachweis_app.application.services import ReadingService
+from lesenachweis_app.domain.errors import InvalidInput, NotFound
 
 TODAY = date(2026, 10, 12)
 

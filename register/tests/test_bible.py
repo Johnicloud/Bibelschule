@@ -1,6 +1,6 @@
 import pytest
-from app.domain.bible import BOOKS, find_book, name_sort_key, parse_ref, split_refs
-from app.domain.errors import InvalidInput
+from register_app.domain.bible import BOOKS, find_book, name_sort_key, parse_ref, split_refs
+from register_app.domain.errors import InvalidInput
 
 
 def fmt(text):

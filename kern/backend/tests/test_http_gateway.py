@@ -4,7 +4,7 @@ schnellen Abfragen des Kerns (health/manifest/status) – manche Dienste befrage
 erreichbar“ gemeldet (502), obwohl sie nur noch auf die KI warten."""
 from unittest.mock import patch
 
-from app.adapters.outbound.http_gateway import HttpServiceGateway
+from kern_app.adapters.outbound.http_gateway import HttpServiceGateway
 
 
 def gw():
@@ -12,7 +12,7 @@ def gw():
 
 
 def test_forward_uses_the_longer_forward_timeout():
-    with patch("app.adapters.outbound.http_gateway.httpx.Client.request") as request:
+    with patch("kern_app.adapters.outbound.http_gateway.httpx.Client.request") as request:
         request.return_value.status_code = 200
         request.return_value.content = b"{}"
         request.return_value.headers = {"content-type": "application/json"}
@@ -21,7 +21,7 @@ def test_forward_uses_the_longer_forward_timeout():
 
 
 def test_health_check_uses_the_short_default_timeout():
-    with patch("app.adapters.outbound.http_gateway.httpx.Client.request") as request:
+    with patch("kern_app.adapters.outbound.http_gateway.httpx.Client.request") as request:
         request.return_value.status_code = 200
         gw().online("aufgabenleser")
     assert request.call_args.kwargs["timeout"] == 3.0
@@ -29,13 +29,13 @@ def test_health_check_uses_the_short_default_timeout():
 
 def test_forward_returns_502_when_the_service_does_not_answer_in_time():
     import httpx
-    with patch("app.adapters.outbound.http_gateway.httpx.Client.request", side_effect=httpx.ReadTimeout("zu lange")):
+    with patch("kern_app.adapters.outbound.http_gateway.httpx.Client.request", side_effect=httpx.ReadTimeout("zu lange")):
         status, body, content_type, extra = gw().forward("aufgabenleser", "POST", "lesen", "", b"", None)
     assert status == 502 and b"nicht erreichbar" in body
 
 
 def test_forward_reicht_range_durch_und_gibt_die_spul_header_zurueck():
-    with patch("app.adapters.outbound.http_gateway.httpx.Client.request") as request:
+    with patch("kern_app.adapters.outbound.http_gateway.httpx.Client.request") as request:
         request.return_value.status_code = 206
         request.return_value.content = b"abc"
         request.return_value.headers = {"content-type": "audio/mpeg", "content-range": "bytes 0-2/10", "accept-ranges": "bytes", "x-anderes": "nein"}

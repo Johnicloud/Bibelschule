@@ -1,7 +1,7 @@
 import json
 
-from app.adapters.outbound.json_repository import JsonRegisterRepository
-from app.application.services import RegisterService
+from register_app.adapters.outbound.json_repository import JsonRegisterRepository
+from register_app.application.services import RegisterService
 
 OLD = [  # so sah register.json aus, als es nur Namen und Orte gab
     {"id": "e1", "subject_id": "f", "kind": "person", "name": "Abraham",

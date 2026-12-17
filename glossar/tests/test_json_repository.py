@@ -2,8 +2,8 @@ import json
 import tempfile
 from pathlib import Path
 
-from app.adapters.outbound.json_repository import JsonGlossarRepository
-from app.domain.models import GlossarEintrag, RegisterVerweis, Stellenverweis
+from glossar_app.adapters.outbound.json_repository import JsonGlossarRepository
+from glossar_app.domain.models import GlossarEintrag, RegisterVerweis, Stellenverweis
 
 
 def repo():

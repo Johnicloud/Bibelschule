@@ -2,14 +2,14 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.adapters.inbound.api import create_app
-from app.adapters.outbound.json_repository import (JsonBeziehungenRepository, JsonRegisterRepository,
+from register_app.adapters.inbound.api import create_app
+from register_app.adapters.outbound.json_repository import (JsonBeziehungenRepository, JsonRegisterRepository,
                                                    JsonSteckbriefRepository)
-from app.application.beziehungen import BeziehungenService
-from app.application.services import RegisterService
-from app.application.steckbrief import SteckbriefService
-from app.domain.errors import InvalidInput
-from app.domain.models import FeldDefinition
+from register_app.application.beziehungen import BeziehungenService
+from register_app.application.services import RegisterService
+from register_app.application.steckbrief import SteckbriefService
+from register_app.domain.errors import InvalidInput
+from register_app.domain.models import FeldDefinition
 
 
 @pytest.fixture

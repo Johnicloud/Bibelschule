@@ -5,14 +5,14 @@ from urllib.parse import parse_qs, urlparse
 import pytest
 from fastapi.testclient import TestClient
 
-from app.adapters.inbound.api import create_app
-from app.adapters.outbound.sqlite_session_store import SqliteSessionStore
-from app.application.anmelde_service import AnmeldeService
-from app.application.auth_service import AuthService
-from app.application.ports import OidcAnbieter, OidcErgebnis
-from app.application.services import SubjectService
-from app.domain.errors import AnmeldungAbgelehnt
-from app.domain.models import Account
+from kern_app.adapters.inbound.api import create_app
+from kern_app.adapters.outbound.sqlite_session_store import SqliteSessionStore
+from kern_app.application.anmelde_service import AnmeldeService
+from kern_app.application.auth_service import AuthService
+from kern_app.application.ports import OidcAnbieter, OidcErgebnis
+from kern_app.application.services import SubjectService
+from kern_app.domain.errors import AnmeldungAbgelehnt
+from kern_app.domain.models import Account
 from tests.test_auth_service import InMemoryAccounts
 from tests.test_service import FakeGateway, InMemoryRepo
 

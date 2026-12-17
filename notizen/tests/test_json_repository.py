@@ -1,7 +1,7 @@
 from pathlib import Path
 
-from app.adapters.outbound.json_repository import JsonKommentarRepository
-from app.domain.models import Kommentar
+from notizen_app.adapters.outbound.json_repository import JsonKommentarRepository
+from notizen_app.domain.models import Kommentar
 
 
 def test_speichert_und_liest_zurueck(tmp_path: Path):

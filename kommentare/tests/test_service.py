@@ -1,7 +1,7 @@
 import pytest
-from app.application.ports import BibelVerweise, EintraegeRepository, QuellenRepository
-from app.application.services import KommentarService
-from app.domain.errors import InvalidInput, NotFound
+from kommentare_app.application.ports import BibelVerweise, EintraegeRepository, QuellenRepository
+from kommentare_app.application.services import KommentarService
+from kommentare_app.domain.errors import InvalidInput, NotFound
 
 
 class InMemoryQuellen(QuellenRepository):

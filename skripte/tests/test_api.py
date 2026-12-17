@@ -1,5 +1,5 @@
-from app.adapters.inbound.api import create_app
-from app.application.services import SkriptService
+from skripte_app.adapters.inbound.api import create_app
+from skripte_app.application.services import SkriptService
 from fastapi.testclient import TestClient
 from tests.test_service import InMemoryDateien, InMemoryRepo
 

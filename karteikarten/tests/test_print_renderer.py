@@ -3,8 +3,8 @@ import io
 from pypdf import PdfReader
 from reportlab.lib.units import mm
 
-from app.adapters.outbound.print_renderer import FORMATE, ReportlabPrintRenderer
-from app.domain.models import Card
+from karteikarten_app.adapters.outbound.print_renderer import FORMATE, ReportlabPrintRenderer
+from karteikarten_app.domain.models import Card
 
 
 def _cards(n):
@@ -69,7 +69,7 @@ def test_cards_are_numbered_on_front_and_back():
 
 
 def test_stichpunkte_werden_liste_mit_punkt():
-    from app.adapters.outbound.print_renderer import EINZUG, ReportlabPrintRenderer as R
+    from karteikarten_app.adapters.outbound.print_renderer import EINZUG, ReportlabPrintRenderer as R
     zeilen = R._zeilen("Paulus:\n- er fängt sofort in Damaskus an\n. predigt", 280)
     assert zeilen[0] == ("", "Paulus:", False)
     assert zeilen[1] == ("•", "er fängt sofort in Damaskus an", True)
@@ -78,7 +78,7 @@ def test_stichpunkte_werden_liste_mit_punkt():
 
 
 def test_nummerierte_liste_und_einzelne_nummer_bleibt_text():
-    from app.adapters.outbound.print_renderer import ReportlabPrintRenderer as R
+    from karteikarten_app.adapters.outbound.print_renderer import ReportlabPrintRenderer as R
     assert R._zeilen("1. Mose 3,15", 280) == [("", "1. Mose 3,15", False)]
     assert [z[0] for z in R._zeilen("1. eins\n2. zwei", 280)] == ["1.", "2."]
 

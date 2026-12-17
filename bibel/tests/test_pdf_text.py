@@ -2,8 +2,8 @@ import io
 
 from reportlab.pdfgen import canvas
 
-from app.adapters.outbound.pdf_text import PypdfText
-from app.domain.bible import find_book
+from bibel_app.adapters.outbound.pdf_text import PypdfText
+from bibel_app.domain.bible import find_book
 
 
 def _seite(c, zeilen: list[str]) -> None:

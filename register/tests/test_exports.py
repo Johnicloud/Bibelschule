@@ -1,5 +1,5 @@
-from app.adapters.inbound.exports import entries_table, passages_table, to_csv, to_text
-from app.application.services import RegisterService
+from register_app.adapters.inbound.exports import entries_table, passages_table, to_csv, to_text
+from register_app.application.services import RegisterService
 from tests.test_service import InMemoryRepo
 
 

@@ -1,5 +1,5 @@
-from app.adapters.inbound.api import create_app
-from app.application.services import FlashcardService
+from karteikarten_app.adapters.inbound.api import create_app
+from karteikarten_app.application.services import FlashcardService
 from fastapi.testclient import TestClient
 from tests.test_service import InMemoryRepo
 

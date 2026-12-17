@@ -1,7 +1,7 @@
 from datetime import date
 
-from app.domain.models import Buch, ReadingEntry, ReadingTask
-from app.domain.nachweis import kapitel_bereich, nachweis_zeilen
+from lesenachweis_app.domain.models import Buch, ReadingEntry, ReadingTask
+from lesenachweis_app.domain.nachweis import kapitel_bereich, nachweis_zeilen
 
 TAG = date(2026, 11, 1)
 
@@ -61,8 +61,8 @@ def test_seiten_bleiben_wie_bisher():
 def test_api_liefert_nachweis_zeilen_je_pensum():
     from fastapi.testclient import TestClient
 
-    from app.adapters.inbound.api import create_app
-    from app.application.services import ReadingService
+    from lesenachweis_app.adapters.inbound.api import create_app
+    from lesenachweis_app.application.services import ReadingService
     from tests.test_service import InMemoryRepo
 
     svc = ReadingService(InMemoryRepo(), today=lambda: TAG)

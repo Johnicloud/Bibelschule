@@ -1,13 +1,13 @@
 """Port BibeltextQuelle, Gegenprüfung (Versanzahl-Tabelle, Prüfliste) und die stabile API dazu."""
 from fastapi.testclient import TestClient
 
-from app.adapters.inbound.api import create_app
-from app.adapters.outbound.json_repository import JsonVersRepository
-from app.adapters.outbound.textdatei_quelle import TextdateiBibeltextQuelle
-from app.application.services import BibelService
-from app.domain.bible import Stelle, find_book
-from app.domain.gegenpruefung import gegenpruefen, versanzahl_tabelle
-from app.domain.models import Vers
+from bibel_app.adapters.inbound.api import create_app
+from bibel_app.adapters.outbound.json_repository import JsonVersRepository
+from bibel_app.adapters.outbound.textdatei_quelle import TextdateiBibeltextQuelle
+from bibel_app.application.services import BibelService
+from bibel_app.domain.bible import Stelle, find_book
+from bibel_app.domain.gegenpruefung import gegenpruefen, versanzahl_tabelle
+from bibel_app.domain.models import Vers
 from tests.test_service import FakeText, InMemoryDateien, InMemoryIndexRepo
 
 

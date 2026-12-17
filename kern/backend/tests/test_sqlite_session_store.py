@@ -1,4 +1,4 @@
-from app.adapters.outbound.sqlite_session_store import TAG, SqliteSessionStore
+from kern_app.adapters.outbound.sqlite_session_store import TAG, SqliteSessionStore
 
 
 class Uhr:

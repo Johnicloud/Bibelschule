@@ -1,12 +1,12 @@
 """Zwei-Faktor-Anmeldung: TOTP-Rechnung (RFC-6238-Prüfwert) und Ablauf im AuthService."""
 import pytest
-from app.application.auth_service import AuthService
-from app.domain import totp
-from app.domain.errors import InvalidInput, Unauthorized, ZweiterFaktorNoetig
+from kern_app.application.auth_service import AuthService
+from kern_app.domain import totp
+from kern_app.domain.errors import InvalidInput, Unauthorized, ZweiterFaktorNoetig
 import tempfile
 from pathlib import Path
 
-from app.adapters.outbound.sqlite_session_store import SqliteSessionStore
+from kern_app.adapters.outbound.sqlite_session_store import SqliteSessionStore
 from tests.test_auth_service import InMemoryAccounts
 
 RFC_GEHEIMNIS = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ"   # "12345678901234567890" aus RFC 6238

@@ -1,10 +1,10 @@
 from datetime import timedelta
 
 import pytest
-from app.application.ports import VersRepository
-from app.application.services import VersService
-from app.domain.errors import InvalidInput, NotFound
-from app.domain.models import utcnow
+from bibelverse_app.application.ports import VersRepository
+from bibelverse_app.application.services import VersService
+from bibelverse_app.domain.errors import InvalidInput, NotFound
+from bibelverse_app.domain.models import utcnow
 
 
 class InMemoryRepo(VersRepository):

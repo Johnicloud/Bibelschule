@@ -1,7 +1,7 @@
 import pytest
-from app.application.ports import BibelVerweise, GlossarRepository
-from app.application.services import GlossarService
-from app.domain.errors import InvalidInput, NotFound
+from glossar_app.application.ports import BibelVerweise, GlossarRepository
+from glossar_app.application.services import GlossarService
+from glossar_app.domain.errors import InvalidInput, NotFound
 
 
 class InMemoryRepo(GlossarRepository):

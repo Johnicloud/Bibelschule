@@ -1,4 +1,4 @@
-from app.domain.text_splitter import spalte
+from kommentare_app.domain.text_splitter import spalte
 
 
 def test_einfache_marken_teilen_den_text_je_vers():

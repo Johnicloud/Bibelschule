@@ -2,8 +2,8 @@
 `stellen`/`verweis_ids`, die eine ähnliche Falle wie `buch_id` beim Lesenachweis sind (JSON kennt keine
 Dict-Keys außer Strings, und ein vergessenes Feld beim Lesen/Schreiben fällt nur beim echten Hin-und-Zurück
 auf, nie mit einem Fake, der das Domänen-Objekt einfach im Speicher behält)."""
-from app.adapters.outbound.json_repository import JsonPredigtRepository
-from app.domain.models import Predigt
+from predigten_app.adapters.outbound.json_repository import JsonPredigtRepository
+from predigten_app.domain.models import Predigt
 
 
 def test_speichern_und_laden_behaelt_stellen_und_verweis_ids(tmp_path):

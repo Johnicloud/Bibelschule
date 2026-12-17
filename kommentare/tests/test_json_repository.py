@@ -1,8 +1,8 @@
 import tempfile
 from pathlib import Path
 
-from app.adapters.outbound.json_repository import JsonEintraegeRepository, JsonQuellenRepository
-from app.domain.models import KommentarEintrag, Quelle
+from kommentare_app.adapters.outbound.json_repository import JsonEintraegeRepository, JsonQuellenRepository
+from kommentare_app.domain.models import KommentarEintrag, Quelle
 
 
 def quellen_repo():

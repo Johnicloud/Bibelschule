@@ -4,11 +4,11 @@ import hashlib
 import pytest
 from fastapi.testclient import TestClient
 
-from app.adapters.inbound.api import create_app
-from app.adapters.outbound.sqlite_session_store import SqliteSessionStore
-from app.application.auth_service import AuthService
-from app.application.dienst_zugang import darf_lesen, finden, zugaenge_lesen
-from app.application.services import SubjectService
+from kern_app.adapters.inbound.api import create_app
+from kern_app.adapters.outbound.sqlite_session_store import SqliteSessionStore
+from kern_app.application.auth_service import AuthService
+from kern_app.application.dienst_zugang import darf_lesen, finden, zugaenge_lesen
+from kern_app.application.services import SubjectService
 from tests.test_auth_service import InMemoryAccounts
 from tests.test_service import FakeGateway, InMemoryRepo
 

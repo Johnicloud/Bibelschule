@@ -3,9 +3,9 @@
 import json
 
 import pytest
-from app.adapters.outbound.json_repository import JsonSubjectRepository
-from app.application.services import SubjectService
-from app.domain.errors import InvalidInput, NotFound
+from kern_app.adapters.outbound.json_repository import JsonSubjectRepository
+from kern_app.application.services import SubjectService
+from kern_app.domain.errors import InvalidInput, NotFound
 from tests.test_service import FakeGateway, InMemoryRepo
 
 

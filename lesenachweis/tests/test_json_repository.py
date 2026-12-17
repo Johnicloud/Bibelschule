@@ -3,8 +3,8 @@ import tempfile
 from datetime import date
 from pathlib import Path
 
-from app.adapters.outbound.json_repository import JsonReadingRepository
-from app.domain.models import Buch, ReadingEntry, ReadingTask
+from lesenachweis_app.adapters.outbound.json_repository import JsonReadingRepository
+from lesenachweis_app.domain.models import Buch, ReadingEntry, ReadingTask
 
 
 def repo():

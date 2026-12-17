@@ -18,10 +18,13 @@ case "$label" in
 esac
 [ -e "$name" ] && { echo "Den Ordner \"$name\" gibt es schon."; exit 1; }
 
+# Jeder Dienst hat ein eigenes Python-Paket (<name>_app), weil alle Dienste in einem Prozess laufen (server.py).
+paket="$(printf '%s' "$name" | tr '-' '_')_app"
 cp -R dienst-vorlage "$name"
+mv "$name/vorlage_app" "$name/$paket"
 find "$name" -name __pycache__ -type d -prune -exec rm -rf {} +
 find "$name" -type f \( -name '*.py' -o -name '*.html' -o -name '*.txt' -o -name Dockerfile \) \
-  -exec sed -i.bak "s|__NAME__|$name|g; s|__LABEL__|$label|g" {} +
+  -exec sed -i.bak "s|__NAME__|$name|g; s|__LABEL__|$label|g; s|vorlage_app|$paket|g" {} +
 find "$name" -name '*.bak' -type f -delete
 
 [ -f docker-compose.override.yml ] || printf 'services:\n' > docker-compose.override.yml

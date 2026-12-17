@@ -1,9 +1,9 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app.adapters.inbound.api import create_app
-from app.application.services import GlossarService
-from app.domain.namen import schluessel, vergleiche
+from glossar_app.adapters.inbound.api import create_app
+from glossar_app.application.services import GlossarService
+from glossar_app.domain.namen import schluessel, vergleiche
 from tests.test_service import FakeVerweise, InMemoryRepo
 
 

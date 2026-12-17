@@ -1,10 +1,10 @@
 from pathlib import Path
 
-from app.adapters.outbound.reportlab_renderer import ReportlabPdfRenderer
-from app.domain.standard_vorlage import standard_vorlage
+from pdfcreator_app.adapters.outbound.reportlab_renderer import ReportlabPdfRenderer
+from pdfcreator_app.domain.standard_vorlage import standard_vorlage
 from pypdf import PdfReader
 
-VORLAGE_PDF = (Path(__file__).resolve().parents[1] / "app" / "adapters" / "outbound" / "vorlagen"
+VORLAGE_PDF = (Path(__file__).resolve().parents[1] / "pdfcreator_app" / "adapters" / "outbound" / "vorlagen"
                / "lesenachweis_pflichtlektuere.pdf")
 
 
@@ -69,13 +69,13 @@ def _feld(schluessel):
 
 
 def test_kurzer_text_bleibt_einzeilig_in_normaler_groesse():
-    from app.adapters.outbound.reportlab_renderer import einpassen
+    from pdfcreator_app.adapters.outbound.reportlab_renderer import einpassen
     assert einpassen("Apostelgeschichte 1–12", _feld("buch_0_titel")) == (10, ["Apostelgeschichte 1–12"])
     assert einpassen("112 Kapitel", _feld("buch_0_seiten")) == (10, ["112 Kapitel"])
 
 
 def test_langer_text_wird_kleiner_oder_umbrochen_aber_nie_breiter_als_das_feld():
-    from app.adapters.outbound.reportlab_renderer import SCHRIFT, einpassen
+    from pdfcreator_app.adapters.outbound.reportlab_renderer import SCHRIFT, einpassen
     from reportlab.pdfbase.pdfmetrics import stringWidth
     feld = _feld("buch_0_titel")
     lang = ("Die Briefe des Apostels Paulus an die Gemeinde in Thessalonich und Überlegungen zur Endzeit "

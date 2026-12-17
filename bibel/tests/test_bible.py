@@ -1,6 +1,6 @@
 import pytest
-from app.domain.bible import BOOKS, Stelle, find_book, parse_ref, parse_stelle
-from app.domain.errors import InvalidInput
+from bibel_app.domain.bible import BOOKS, Stelle, find_book, parse_ref, parse_stelle
+from bibel_app.domain.errors import InvalidInput
 
 
 def test_find_book_by_short_name_and_alias():

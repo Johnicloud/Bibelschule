@@ -1,4 +1,4 @@
-from app.domain.kartentext import zerlege_kartentext
+from karteikarten_app.domain.kartentext import zerlege_kartentext
 
 
 def test_punkte_und_text():

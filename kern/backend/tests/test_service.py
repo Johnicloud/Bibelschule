@@ -1,7 +1,7 @@
 import pytest
-from app.application.ports import ServiceGateway, SubjectRepository
-from app.application.services import SubjectService
-from app.domain.errors import InvalidInput, NotFound
+from kern_app.application.ports import ServiceGateway, SubjectRepository
+from kern_app.application.services import SubjectService
+from kern_app.domain.errors import InvalidInput, NotFound
 
 
 class InMemoryRepo(SubjectRepository):
@@ -165,7 +165,7 @@ def test_overall_progress_is_mean_of_services_that_report_one(svc, gw):
 
 def test_subject_overview_unknown_subject(svc):
     import pytest
-    from app.domain.errors import NotFound
+    from kern_app.domain.errors import NotFound
     with pytest.raises(NotFound):
         svc.subject_overview("gibt-es-nicht")
 

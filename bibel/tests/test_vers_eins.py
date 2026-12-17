@@ -4,7 +4,7 @@ import io
 
 from reportlab.pdfgen import canvas
 
-from app.adapters.outbound.verse_extractor import PyMuPdfVerseExtractor, _parallelstellen
+from bibel_app.adapters.outbound.verse_extractor import PyMuPdfVerseExtractor, _parallelstellen
 
 H = 500
 FETT, NORMAL, KURSIV = "Helvetica-Bold", "Helvetica", "Helvetica-Oblique"
@@ -138,7 +138,7 @@ def test_parallelstellen_ohne_buch_erben_das_buch_davor():
 
 
 def test_leerzeichen_nach_ligatur_faellt_weg():
-    from app.adapters.outbound.verse_extractor import _zeile_aus_spans
+    from bibel_app.adapters.outbound.verse_extractor import _zeile_aus_spans
     zeile = _zeile_aus_spans([{"text": "Tag der P\ufb01 ngsten", "size": 8, "font": "Utopia-Regular"}], 8)
     assert zeile.text == "Tag der Pfingsten"
 
@@ -160,7 +160,7 @@ def test_teil_ueberschrift_in_kapitaelchen_faellt_aus_dem_verstext():
 
 
 def test_parallelstellen_mit_4mo_und_5mo():
-    from app.adapters.outbound.verse_extractor import _ist_querverweis_zeile
+    from bibel_app.adapters.outbound.verse_extractor import _ist_querverweis_zeile
     assert _ist_querverweis_zeile("5Mo 11,1-28; 30,15-20; 1Chr 28,8")
     assert _parallelstellen("4Mo 33,8-9") == ["4Mo 33,8-9"]
 

@@ -1,4 +1,4 @@
-from app.domain.models import Vers, kontextsatz, woerter
+from bibel_app.domain.models import Vers, kontextsatz, woerter
 
 
 def test_woerter_splits_on_whitespace():

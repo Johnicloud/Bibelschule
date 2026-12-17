@@ -1,5 +1,5 @@
-from app.adapters.outbound.json_repository import JsonEinheitRepository
-from app.domain.models import Einheit
+from schnelllesen_app.adapters.outbound.json_repository import JsonEinheitRepository
+from schnelllesen_app.domain.models import Einheit
 
 
 def test_speichern_und_laden_mit_durchgaengen(tmp_path):

@@ -4,13 +4,13 @@ import json
 import pytest
 from fastapi.testclient import TestClient
 
-from app.adapters.inbound.api import create_app
-from app.adapters.outbound.json_repository import JsonGlossarRepository, JsonKategorienRepository
-from app.application.services import GlossarService
-from app.domain.errors import InvalidInput
-from app.domain.kategorien import einordnen, neuer_schluessel
-from app.domain.models import GlossarEintrag, RegisterVerweis
-from app.einordnen_cli import lesen, nutzlast
+from glossar_app.adapters.inbound.api import create_app
+from glossar_app.adapters.outbound.json_repository import JsonGlossarRepository, JsonKategorienRepository
+from glossar_app.application.services import GlossarService
+from glossar_app.domain.errors import InvalidInput
+from glossar_app.domain.kategorien import einordnen, neuer_schluessel
+from glossar_app.domain.models import GlossarEintrag, RegisterVerweis
+from glossar_app.einordnen_cli import lesen, nutzlast
 from tests.test_service import FakeVerweise, InMemoryRepo
 
 ARTEN = {"rp": "personen", "ro": "orte", "ra": "allgemein"}
