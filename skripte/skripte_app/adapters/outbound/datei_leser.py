@@ -1,4 +1,6 @@
 """Ausgehender Adapter: Text aus PDF (pypdf), Word .docx (document.xml) und Pages (eingebettete Preview.pdf)."""
+from __future__ import annotations
+
 import io
 import re
 import subprocess
@@ -7,7 +9,6 @@ import zipfile
 from pathlib import Path
 from xml.etree import ElementTree
 
-from pypdf import PdfReader
 
 from skripte_app.application.ports import DateiLeser
 from skripte_app.domain.druckbogen import Textstueck
@@ -21,6 +22,7 @@ def _endung(dateiname: str) -> str:
 
 
 def _pdf_zeilen(inhalt: bytes) -> list[str]:
+    from pypdf import PdfReader
     try:
         reader = PdfReader(io.BytesIO(inhalt))
         return "\n".join((seite.extract_text() or "") for seite in reader.pages).splitlines()
@@ -29,6 +31,7 @@ def _pdf_zeilen(inhalt: bytes) -> list[str]:
 
 
 def _pdf_seiten(inhalt: bytes) -> list[str]:
+    from pypdf import PdfReader
     try:
         return [(seite.extract_text() or "") for seite in PdfReader(io.BytesIO(inhalt)).pages]
     except Exception as e:
@@ -36,6 +39,7 @@ def _pdf_seiten(inhalt: bytes) -> list[str]:
 
 
 def _pdf_stuecke(inhalt: bytes) -> list[Textstueck]:
+    from pypdf import PdfReader
     stuecke: list[Textstueck] = []
     try:
         reader = PdfReader(io.BytesIO(inhalt))
@@ -160,6 +164,7 @@ class DateiLeserAdapter(DateiLeser):
         raise InvalidInput("Diesen Dateityp kann ich nicht nach Fragen durchsuchen.")
 
     def hat_text(self, dateiname: str, inhalt: bytes) -> bool:
+        from pypdf import PdfReader
         if _endung(dateiname) != "pdf":
             return False
         try:

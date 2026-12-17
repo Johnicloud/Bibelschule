@@ -1,8 +1,10 @@
+import pytest
 """Port BibeltextQuelle, Gegenprüfung (Versanzahl-Tabelle, Prüfliste) und die stabile API dazu."""
 from fastapi.testclient import TestClient
 
 from bibel_app.adapters.inbound.api import create_app
 from bibel_app.adapters.outbound.json_repository import JsonVersRepository
+from bibel_app.adapters.outbound.sqlite_vers_repository import SqliteVersRepository
 from bibel_app.adapters.outbound.textdatei_quelle import TextdateiBibeltextQuelle
 from bibel_app.application.services import BibelService
 from bibel_app.domain.bible import Stelle, find_book
@@ -59,8 +61,9 @@ def test_textdatei_ist_austauschbare_quelle(tmp_path):
     assert svc.pruefliste()[0]["art"] == "zeile"
 
 
-def test_api_liefert_bereich_abschnitte_pruefliste_und_suche_ohne_grenze(tmp_path):
-    repo = JsonVersRepository(tmp_path / "verse.json")
+@pytest.mark.parametrize("repo_klasse", [JsonVersRepository, SqliteVersRepository])
+def test_api_liefert_bereich_abschnitte_pruefliste_und_suche_ohne_grenze(tmp_path, repo_klasse):
+    repo = repo_klasse(tmp_path / "verse.json")
     verse = [vers("Ps", 23, n, f"Vers {n} e") for n in range(1, 7)]
     verse[0].ueberschrift, verse[0].parallelstellen = "Der gute Hirte", ["Joh 10,11"]
     repo.ersetze_alle(verse)
@@ -79,9 +82,31 @@ def test_api_liefert_bereich_abschnitte_pruefliste_und_suche_ohne_grenze(tmp_pat
     assert len(client.get("/api/kapitel", params={"buch": "Ps", "nummer": 23}).json()["verse"]) == 6
 
 
-def test_versrepository_laedt_neu_wenn_die_datei_sich_aendert(tmp_path):
-    repo = JsonVersRepository(tmp_path / "verse.json")
+@pytest.mark.parametrize("repo_klasse", [JsonVersRepository, SqliteVersRepository])
+def test_versrepository_laedt_neu_wenn_die_datei_sich_aendert(tmp_path, repo_klasse):
+    repo = repo_klasse(tmp_path / "verse.json")
     repo.ersetze_alle([vers("Joh", 1, 1, "alt")])
     assert repo.vers(find_book("Joh").index, 1, 1).text == "alt"
     repo.ersetze_alle([vers("Joh", 1, 1, "neu und länger")])
     assert repo.vers(find_book("Joh").index, 1, 1).text == "neu und länger"
+
+
+def test_sqlite_baut_datenbank_aus_vorhandener_verse_json(tmp_path):
+    """Umzug: Es gibt nur die alte verse.json – die Datenbank entsteht beim ersten Zugriff daraus."""
+    alt = JsonVersRepository(tmp_path / "verse.json")
+    v = vers("Ps", 23, 1, "Der HERR ist mein Hirte")
+    v.ueberschrift, v.parallelstellen = "Der gute Hirte", ["Joh 10,11"]
+    alt.ersetze_alle([v, vers("Ps", 23, 2, "Er weidet mich")])
+    repo = SqliteVersRepository(tmp_path / "verse.json")
+    assert not (tmp_path / "verse.db").exists() and repo.hat_verse()
+    k = repo.kapitel(find_book("Ps").index, 23)
+    assert [x.vers for x in k] == [1, 2] and k[0].ueberschrift == "Der gute Hirte" and k[0].parallelstellen == ["Joh 10,11"]
+    assert (tmp_path / "verse.db").exists()
+
+
+def test_sqlite_suche_ignoriert_gross_klein_auch_bei_umlauten(tmp_path):
+    repo = SqliteVersRepository(tmp_path / "verse.json")
+    repo.ersetze_alle([vers("Joh", 1, 1, "Ärger und Übel"), vers("Joh", 1, 2, "nichts davon")])
+    assert [x.vers for x in repo.suche_verse("ärger")] == [1]
+    assert [x.vers for x in repo.suche_verse("ÜBEL")] == [1]
+    assert repo.suche_verse("fehlt") == []

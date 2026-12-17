@@ -230,12 +230,11 @@ class BibelService:
             return []
         nadel = wort.strip().lower()
         treffer = []
-        for v in self.quelle.alle():
-            if nadel in v.text.lower():
-                treffer.append({"stelle": v.id, "buch": BOOKS[v.buch_index].short, "name": BOOKS[v.buch_index].name,
-                                "kapitel": v.kapitel, "vers": v.vers, "kontext": kontextsatz(v.text, nadel)})
-                if limit and len(treffer) >= limit:
-                    break
+        for v in self.quelle.suche_verse(nadel):
+            treffer.append({"stelle": v.id, "buch": BOOKS[v.buch_index].short, "name": BOOKS[v.buch_index].name,
+                            "kapitel": v.kapitel, "vers": v.vers, "kontext": kontextsatz(v.text, nadel)})
+            if limit and len(treffer) >= limit:
+                break
         return treffer
 
     # Verweise: irgendetwas in der App zeigt auf eine Bibelstelle (Vers oder Wort) – der generische

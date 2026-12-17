@@ -8,13 +8,14 @@ Tesseract alle drei versuchen, da ein Faksimile oft zusätzlich moderne Vor-/Tit
 Wie bei der Texterkennung des Skripte-Diensts wird eine ganze (oft über tausend Seiten lange) Bibel in
 Stücken erkannt und danach wieder zusammengefügt, damit der Speicherverbrauch nicht von der Seitenzahl abhängt
 und ein Fehler nur ein Stück trifft."""
+from __future__ import annotations
+
 import gc
 import io
 import subprocess
 import tempfile
 from pathlib import Path
 
-from pypdf import PdfReader, PdfWriter
 
 from bibel_app.application.ports import Texterkennung
 from bibel_app.domain.errors import InvalidInput
@@ -28,6 +29,7 @@ PARALLEL = 3                     # Seiten gleichzeitig innerhalb eines Stücks
 
 class OcrmypdfFrakturTexterkennung(Texterkennung):
     def noetig(self, pdf: bytes) -> bool:
+        from pypdf import PdfReader, PdfWriter
         try:
             seiten = PdfReader(io.BytesIO(pdf)).pages[:GEPRUEFTE_SEITEN]
         except Exception:
@@ -35,6 +37,7 @@ class OcrmypdfFrakturTexterkennung(Texterkennung):
         return not any(len((s.extract_text() or "").strip()) > MINDEST_ZEICHEN_JE_SEITE for s in seiten)
 
     def erkennen(self, pdf: bytes) -> bytes:
+        from pypdf import PdfReader, PdfWriter
         with tempfile.TemporaryDirectory() as ordner:
             ordner = Path(ordner)
             reader = PdfReader(io.BytesIO(pdf))

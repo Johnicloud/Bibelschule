@@ -1,52 +1,24 @@
-# Bibelschule: Kern + drei Dienste + Oberfläche. Start: docker compose up --build  ->  http://localhost:8170
+# Bibelschule: ein Container, ein Python-Prozess (Kern, alle Dienste, Oberfläche). Start: docker compose up --build
+# -> http://localhost:8170. Im Betrieb ohne Docker in einem LXC, siehe deploy/lxc/README.md.
 services:
-  kern:
-    build: ./kern/backend
+  bibelschule:
+    build: .
+    ports:
+      - "8170:8170"
     environment:
-      # Fest eingetragene Dienste (Name=URL). Weitere Dienste melden sich selbst an (siehe ./neuer-dienst.sh).
-      SERVICES: karteikarten=http://karteikarten:8000,lesenachweis=http://lesenachweis:8000,register=http://register:8000
+      TZ: ${TZ:-Europe/Berlin}                       # „heute“ im Leseprotokoll gilt in deiner Zeitzone
+      DIENSTE: ${DIENSTE:-alle}                      # z. B. "-fragenki,-aufgabenleser" lässt Dienste weg
+      OLLAMA_URL: ${OLLAMA_URL:-}                    # leer = KI-Vorschläge aus
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-llama3.2}
+      OLLAMA_VISION_MODEL: ${OLLAMA_VISION_MODEL:-llama3.2-vision}
+      EXTERNAL_SERVICE_URL: ${EXTERNAL_SERVICE_URL:-}
+      EXTERNAL_SERVICE_TOKEN: ${EXTERNAL_SERVICE_TOKEN:-}
       # Anmeldung über Authentik 212 (Werte in .env, Secret in secrets/oidc_client_secret). Leer = nur eigene Anmeldung.
       OIDC_AUSSTELLER: ${OIDC_AUSSTELLER:-}
       OIDC_CLIENT_ID: ${OIDC_CLIENT_ID:-bibelschule}
-      OIDC_ADRESSEN: ${OIDC_ADRESSEN:-}       # z. B. https://bibelschule.lionsrv.cloud,http://192.168.18.171:8170
-      NOTZUGANG: ${NOTZUGANG:-aus}            # an = zusätzlich Passwort + Code (nur im Notfall)
+      OIDC_ADRESSEN: ${OIDC_ADRESSEN:-}              # z. B. https://bibelschule.lionsrv.cloud,http://192.168.18.171:8170
+      NOTZUGANG: ${NOTZUGANG:-aus}                   # an = zusätzlich Passwort + Code (nur im Notfall)
     volumes:
-      - ./data/kern:/app/data            # Fächer, Konten, sitzungen.db
-      - ./secrets:/run/secrets:ro        # oidc_client_secret (Rechte 600, nicht im Repo)
-    depends_on: [karteikarten, lesenachweis, register]
-    restart: unless-stopped
-
-  karteikarten:
-    build: ./karteikarten
-    environment:
-      EXTERNAL_SERVICE_URL: ${EXTERNAL_SERVICE_URL:-}
-      EXTERNAL_SERVICE_TOKEN: ${EXTERNAL_SERVICE_TOKEN:-}
-    volumes:
-      - ./data:/app/data                 # wie in der alten App: ./data/decks.json bleibt der Speicherort deiner Karten
-    restart: unless-stopped
-
-  lesenachweis:
-    build: ./lesenachweis
-    environment:
-      TZ: ${TZ:-Europe/Berlin}           # "heute" im Leseprotokoll gilt in deiner Zeitzone
-      EXTERNAL_SERVICE_URL: ${EXTERNAL_SERVICE_URL:-}
-      EXTERNAL_SERVICE_TOKEN: ${EXTERNAL_SERVICE_TOKEN:-}
-    volumes:
-      - ./data/lesenachweis:/app/data
-    restart: unless-stopped
-
-  register:
-    build: ./register
-    environment:
-      EXTERNAL_SERVICE_URL: ${EXTERNAL_SERVICE_URL:-}
-      EXTERNAL_SERVICE_TOKEN: ${EXTERNAL_SERVICE_TOKEN:-}
-    volumes:
-      - ./data/register:/app/data
-    restart: unless-stopped
-
-  frontend:
-    build: ./kern/frontend
-    ports:
-      - "8170:80"
-    depends_on: [kern]
+      - ./data:/app/data                 # alle Daten, je Dienst ein Unterordner (Karteikarten: data/decks.json)
+      - ./secrets:/run/secrets:ro        # oidc_client_secret, dienst_zugaenge (Rechte 600, nicht im Repo)
     restart: unless-stopped

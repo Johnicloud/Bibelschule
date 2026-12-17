@@ -76,6 +76,10 @@ def _sync_when_services_are_up(tries: int = 20, pause: float = 3.0) -> None:
     log.warning("Abgleich unvollständig, später POST /api/sync aufrufen: %s", result)
 
 
-threading.Thread(target=_sync_when_services_are_up, daemon=True).start()
-# Dienststatus gleich beim Start einmal holen, damit schon die erste Anfrage aus dem Zwischenspeicher kommt.
-threading.Thread(target=subjects.services_status, daemon=True).start()
+# KERN_START_ABGLEICH=aus: im gemeinsamen Prozess (server/) haben die Dienste ihre Fächer schon in ihren Daten, und
+# Abgleich und Statusabfrage beim Start würden alle Dienste auf einmal laden. „Dienste abgleichen“ (POST /api/sync)
+# bleibt möglich.
+if os.getenv("KERN_START_ABGLEICH", "an").lower() not in ("aus", "0", "nein", "false"):
+    threading.Thread(target=_sync_when_services_are_up, daemon=True).start()
+    # Dienststatus gleich beim Start einmal holen, damit schon die erste Anfrage aus dem Zwischenspeicher kommt.
+    threading.Thread(target=subjects.services_status, daemon=True).start()

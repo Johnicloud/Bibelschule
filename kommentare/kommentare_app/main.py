@@ -5,7 +5,8 @@ from pathlib import Path
 
 from kommentare_app.adapters.inbound.api import create_app
 from kommentare_app.adapters.outbound.bibel_client import HttpBibelVerweise, NullBibelVerweise
-from kommentare_app.adapters.outbound.json_repository import JsonEintraegeRepository, JsonQuellenRepository
+from kommentare_app.adapters.outbound.json_repository import JsonQuellenRepository
+from kommentare_app.adapters.outbound.sqlite_repository import SqliteEintraegeRepository
 from kommentare_app.adapters.outbound.matthew_henry import HelloAoKlient, alle_eintraege
 from kommentare_app.adapters.outbound.registration import register_with_kern
 from kommentare_app.application.services import KommentarService
@@ -18,7 +19,7 @@ kern_url = os.getenv("KERN_URL")                          # z. B. http://kern:80
 own_url = os.getenv("SERVICE_URL") or f"http://{NAME}:8000"
 
 quellen_repo = JsonQuellenRepository(data_dir / "quellen.json")
-eintraege_repo = JsonEintraegeRepository(data_dir / "eintraege.json")
+eintraege_repo = SqliteEintraegeRepository(data_dir / "eintraege.json")   # eintraege.db, übernimmt eine alte .json
 verweise = HttpBibelVerweise(bibel_url) if bibel_url else NullBibelVerweise()
 matthew_henry_klient = HelloAoKlient()
 app = create_app(KommentarService(quellen_repo, eintraege_repo, verweise),

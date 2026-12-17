@@ -16,7 +16,7 @@ class FakeGateway(ServiceGateway):
     """Zwei Dienste im Speicher; 'down' simuliert einen ausgefallenen Dienst."""
     def __init__(self, names=("karteikarten", "register")):
         self._names, self.down, self.known, self.deleted = list(names), set(), {n: {} for n in names}, []
-        self.manifests = {n: {"label": n.capitalize(), "panel": None, "status": []} for n in names}
+        self.manifests = {n: {"label": n.capitalize(), "panel": None, "status": [{"key": "n", "label": "Einträge"}]} for n in names}
 
     def register(self, name, url):
         if name not in self._names:
@@ -149,7 +149,8 @@ def test_existing_subjects_of_a_service_are_adopted_not_lost(svc, gw):
 
 def test_overview_services_carry_manifest(svc):
     first = svc.services_status()[0]
-    assert first == {"name": "karteikarten", "online": True, "label": "Karteikarten", "panel": None, "fields": []}
+    assert first == {"name": "karteikarten", "online": True, "label": "Karteikarten", "panel": None,
+                     "fields": [{"key": "n", "label": "Einträge"}]}
 
 
 def test_overall_progress_is_mean_of_services_that_report_one(svc, gw):
@@ -346,3 +347,15 @@ def test_services_status_cache_sees_new_services(gw):
     svc.services_status()
     svc.register_service("vokabeln", "http://vokabeln:8000")
     assert [s["name"] for s in svc.services_status()] == ["karteikarten", "register", "vokabeln"]
+
+
+def test_overview_fragt_nur_dienste_mit_kennzahlen(svc, gw):
+    """Ein Dienst ohne `status`-Felder im Manifest wird für die Übersicht nicht gefragt (er liefert ohnehin `{}`);
+    der gemeinsame Prozess (server/) muss ihn dafür nicht laden."""
+    svc.create_subject("Dogmatik")
+    gw.manifests["register"]["status"] = []
+    gefragt = []
+    gw.status = lambda s, i: gefragt.append(s) or {"n": 1}
+    o = svc.overview()
+    assert gefragt == ["karteikarten"]
+    assert o["subjects"][0]["status"]["register"] is None

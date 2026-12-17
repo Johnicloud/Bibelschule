@@ -271,8 +271,10 @@ class SubjectService:
 
     # Übersicht
     def _collect(self, subjects: list[Subject], services: list[dict]) -> dict[str, dict]:
-        """Fragt jeden erreichbaren Dienst nach dem Stand jedes Fachs (parallel)."""
-        up = [s["name"] for s in services if s["online"]]
+        """Fragt jeden erreichbaren Dienst nach dem Stand jedes Fachs (parallel). Nur Dienste, die laut Manifest
+        Kennzahlen melden (`status` nicht leer): die anderen liefern ohnehin `{}`, und so muss der gemeinsame
+        Prozess (server/) sie für die Startseite nicht laden."""
+        up = [s["name"] for s in services if s["online"] and s.get("fields")]
         jobs = [(sub, s) for sub in subjects for s in up]
         with ThreadPoolExecutor(max_workers=max(min(len(jobs), 24), 1)) as pool:
             results = list(pool.map(lambda job: self.gateway.status(job[1], job[0].id), jobs))

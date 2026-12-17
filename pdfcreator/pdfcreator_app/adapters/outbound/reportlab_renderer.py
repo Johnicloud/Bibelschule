@@ -1,10 +1,9 @@
 """Ausgehender Adapter: schreibt Text per reportlab auf eine Overlay-Seite und legt sie mit pypdf über die
 Vorlage. Liest auch den reinen Text einer PDF (für den KI-Vorschlag bei neuen Vorlagen)."""
+from __future__ import annotations
+
 import io
 
-from pypdf import PdfReader, PdfWriter
-from reportlab.pdfbase.pdfmetrics import stringWidth
-from reportlab.pdfgen import canvas
 
 from pdfcreator_app.application.ports import PdfRenderer
 from pdfcreator_app.domain.models import Feld
@@ -18,6 +17,7 @@ ZEILENABSTAND = 1.12          # Zeilenhöhe = Schriftgröße × dieser Faktor
 
 def _umbrechen(text: str, groesse: float, breite: float) -> list[str] | None:
     """Bricht an Leerzeichen so um, dass jede Zeile in `breite` passt. None, wenn ein einzelnes Wort zu lang ist."""
+    from reportlab.pdfbase.pdfmetrics import stringWidth
     zeilen: list[str] = []
     aktuell = ""
     for wort in text.split():
@@ -38,6 +38,7 @@ def einpassen(text: str, feld: Feld) -> tuple[float, list[str]]:
     """Schriftgröße und Zeilen, mit denen `text` vollständig in das Feld passt: erst eine Zeile und kleinere Schrift
     (bis MIN_GROESSE_EINZEILIG), dann Umbruch auf so viele Zeilen, wie die Zellenhöhe erlaubt (bis MIN_GROESSE).
     Passt es selbst so nicht, wird es in der kleinsten Größe geschrieben (eher zu klein als abgeschnitten)."""
+    from reportlab.pdfbase.pdfmetrics import stringWidth
     if feld.breite is None or stringWidth(text, SCHRIFT, feld.groesse) <= feld.breite:
         return feld.groesse, [text]
     groesse = feld.groesse
@@ -73,6 +74,8 @@ def _schreibe(c: canvas.Canvas, feld: Feld, text: str) -> None:
 
 class ReportlabPdfRenderer(PdfRenderer):
     def fuelle(self, vorlage_pdf: bytes, werte: dict[str, str], felder: list[Feld], titel: str | None = None) -> bytes:
+        from pypdf import PdfReader, PdfWriter
+        from reportlab.pdfgen import canvas
         reader = PdfReader(io.BytesIO(vorlage_pdf))
         schreiber = PdfWriter()
 
@@ -103,5 +106,6 @@ class ReportlabPdfRenderer(PdfRenderer):
         return ausgabe.getvalue()
 
     def text_auslesen(self, pdf: bytes) -> str:
+        from pypdf import PdfReader, PdfWriter
         reader = PdfReader(io.BytesIO(pdf))
         return "\n".join(seite.extract_text() or "" for seite in reader.pages).strip()

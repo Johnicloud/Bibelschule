@@ -1,7 +1,7 @@
 #!/bin/sh
-# Legt einen neuen Dienst aus der Vorlage an und trägt ihn in docker-compose.override.yml ein.
+# Legt einen neuen Dienst aus der Vorlage an und trägt ihn in den gemeinsamen Prozess ein (server/server_app/dienste.py).
 #   ./neuer-dienst.sh vokabeln "Vokabeln"
-# Danach: docker compose up --build -d   (der Dienst meldet sich selbst beim Kern an und erscheint in der Oberfläche)
+# Danach: docker compose up --build -d   (der Dienst erscheint über sein Manifest in der Oberfläche)
 set -e
 cd "$(dirname "$0")"
 name="$1"
@@ -27,25 +27,10 @@ find "$name" -type f \( -name '*.py' -o -name '*.html' -o -name '*.txt' -o -name
   -exec sed -i.bak "s|__NAME__|$name|g; s|__LABEL__|$label|g; s|vorlage_app|$paket|g" {} +
 find "$name" -name '*.bak' -type f -delete
 
-[ -f docker-compose.override.yml ] || printf 'services:\n' > docker-compose.override.yml
-block_file="$(mktemp)"
-trap 'rm -f "$block_file"' EXIT
-cat > "$block_file" <<EOF
-  $name:
-    build: ./$name
-    environment:
-      KERN_URL: http://kern:8000
-      SERVICE_URL: http://$name:8000
-    volumes:
-      - ./data/$name:/app/data
-    restart: unless-stopped
-EOF
-# Direkt nach "services:" einfügen, nicht ans Dateiende anhängen – sonst landet der neue Dienst unter einem
-# späteren Top-Level-Schlüssel wie "networks:" (falsch eingerückt, kaputtes YAML). Der Block kommt über eine
-# Datei statt über `awk -v` (mehrzeiliger -v-Wert scheitert am BSD-awk von macOS mit "newline in string"),
-# `sed r` liest sie auf macOS und Linux gleich ein.
-sed -i.bak "/^services:/r $block_file" docker-compose.override.yml
-rm -f docker-compose.override.yml.bak
+# Im gemeinsamen Prozess eintragen (server/server_app/dienste.py), direkt vor der Marke am Ende der Liste.
+# Daten: data/<name>/items.json (wie in der Vorlage).
+sed -i.bak "s|^    # neuer-dienst.sh fügt hier ein$|    Dienst(\"$name\", \"$name\", datei=\"$name/items.json\"),\n&|" server/server_app/dienste.py
+rm -f server/server_app/dienste.py.bak
 
-echo "Dienst \"$label\" liegt in ./$name und ist in docker-compose.override.yml eingetragen."
-echo "Starten: docker compose up --build -d"
+echo "Dienst \"$label\" liegt in ./$name und ist in server/server_app/dienste.py eingetragen."
+echo "Starten: docker compose up --build -d (der Kern zeigt ihn über sein Manifest an)"

@@ -1,0 +1,17 @@
+# /etc/bibelschule/umgebung (Rechte 640, root:bibelschule). Wird von bibelschule.service gelesen.
+DATEN=/srv/bibelschule/data
+PORT=8170
+TZ=Europe/Berlin
+# Dienste weglassen, z. B. DIENSTE=-fragenki,-aufgabenleser (Standard: alle)
+DIENSTE=alle
+# KI-Vorschläge (Ollama). Leer = aus.
+OLLAMA_URL=
+OLLAMA_MODEL=llama3.2
+OLLAMA_VISION_MODEL=llama3.2-vision
+# Anmeldung über Authentik 212
+OIDC_AUSSTELLER=https://login.lionsrv.cloud/application/o/bibelschule/
+OIDC_CLIENT_ID=bibelschule
+OIDC_ADRESSEN=https://bibelschule.lionsrv.cloud,http://192.168.18.171:8170
+OIDC_CLIENT_SECRET_DATEI=/etc/bibelschule/secrets/oidc_client_secret
+DIENST_ZUGAENGE_DATEI=/etc/bibelschule/secrets/dienst_zugaenge
+NOTZUGANG=aus

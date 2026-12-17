@@ -40,11 +40,12 @@ der Kandidat direkt vor dieser Rücksetzung gewinnt). Ohne eine Überschrift unm
 bleibt die bekannte Lücke wie zuvor: der unnummerierte Vers 1 hängt am Ende des letzten Verses des vorigen
 Kapitels. Ergebnisse sind weiterhin ein Vorschlag zum Prüfen und Nachbessern (siehe Projektnotizen,
 Entscheidungen), keine redaktionell geprüfte Ausgabe."""
+from __future__ import annotations
+
 import hashlib
 import re
 from dataclasses import dataclass, field
 
-import pymupdf
 
 from bibel_app.application.ports import VerseExtractor
 from bibel_app.domain.bible import find_book
@@ -625,6 +626,7 @@ class PyMuPdfVerseExtractor(VerseExtractor):
 
     def buch_lesen(self, pdf_bytes: bytes, von_seite: int, bis_seite: int | None) -> Buchtext:
         """`von_seite`/`bis_seite` sind 1-basierte PDF-Seiten (bis_seite inklusive, None = bis zum Ende)."""
+        import pymupdf
         dokument = pymupdf.open(stream=pdf_bytes, filetype="pdf")
         ende = bis_seite if bis_seite is not None else len(dokument)
         doppelt = self._doppelte_seiten(dokument, pdf_bytes)

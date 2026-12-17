@@ -113,9 +113,7 @@ class KommentarService:
         beim Bibel-Dienst selbst (dort hat jedes Buch alle seine Kapitel) wäre ein Regal mit allen 66 Büchern
         und all ihren Kapiteln hier größtenteils leer, da die bisherigen Quellen (z. B. Matthew Henry) nur
         einen Teil der Bibel kommentieren."""
-        nach_buch: dict[int, set[int]] = {}
-        for e in self.eintraege.alle():
-            nach_buch.setdefault(e.buch_index, set()).add(e.kapitel)
+        nach_buch = self.eintraege.buecher_und_kapitel()
         return [(BOOKS[i], sorted(nach_buch[i])) for i in sorted(nach_buch)]
 
     def eintraege_vorschau(self, buch_kurz: str, text: str) -> list[tuple[int, int, str]]:

@@ -5,6 +5,7 @@ from urllib.parse import quote
 
 import re
 
+from fastapi.concurrency import run_in_threadpool
 from fastapi import APIRouter, FastAPI, Form, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel
@@ -62,7 +63,10 @@ def create_app(service: SkriptService) -> FastAPI:
     @api.post("/skripte", status_code=201)
     async def upload(subject_id: str = Form(...), datei: UploadFile = None, dateiname: str | None = Form(None)):
         inhalt = await datei.read()
-        return skript_out(service.upload(subject_id, datei.filename or "", datei.content_type, inhalt, dateiname))
+        # Im Thread-Pool: Speichern (bis 200 MB) und Umwandeln (HEIC -> JPEG) dürfen den Event-Loop nicht anhalten,
+        # im gemeinsamen Prozess (server/) stünde sonst die ganze App so lange still.
+        return skript_out(await run_in_threadpool(service.upload, subject_id, datei.filename or "", datei.content_type,
+                                                  inhalt, dateiname))
 
     @api.get("/skripte/suche")
     def suche(subject_id: str, q: str):

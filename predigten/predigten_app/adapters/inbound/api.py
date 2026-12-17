@@ -1,5 +1,6 @@
 """Eingehender Adapter: HTTP-API (FastAPI) ruft die Anwendungsfälle auf.
 Interaktive Doku: /api/docs  ·  Schema: /api/openapi.json"""
+from fastapi.concurrency import run_in_threadpool
 from fastapi import APIRouter, FastAPI, UploadFile
 from fastapi.responses import JSONResponse, Response
 from pydantic import BaseModel
@@ -70,7 +71,9 @@ def create_app(service: PredigtenService) -> FastAPI:
     @api.post("/predigten/{predigt_id}/datei", status_code=201)
     async def datei_hochladen(predigt_id: str, datei: UploadFile):
         inhalt = await datei.read()
-        return predigt_out(service.datei_hochladen(predigt_id, inhalt))
+        # Im Thread-Pool: Speichern und der Verweis beim Bibel-Dienst (HTTP) dürfen den Event-Loop nicht anhalten –
+        # im gemeinsamen Prozess (server/) läuft der Bibel-Dienst im selben Loop, das hinge sonst an sich selbst.
+        return predigt_out(await run_in_threadpool(service.datei_hochladen, predigt_id, inhalt))
 
     @api.get("/predigten/{predigt_id}/datei")
     def datei(predigt_id: str):

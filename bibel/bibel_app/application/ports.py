@@ -37,6 +37,12 @@ class BibeltextQuelle(ABC):
     @abstractmethod
     def hat_verse(self) -> bool: ...
 
+    def suche_verse(self, nadel: str) -> list[Vers]:
+        """Verse, deren Text `nadel` enthält (Groß/Klein egal), sortiert wie `alle()`. Eine Quelle, die das selbst
+        kann (z. B. eine Datenbank), überschreibt das, damit nicht jede Suche die ganze Bibel in den Speicher holt."""
+        nadel = nadel.lower()
+        return [v for v in self.alle() if nadel in v.text.lower()]
+
     def pruefliste(self) -> list[dict]:
         """Stellen, die beim Einlesen nicht eindeutig waren (leer, wenn die Quelle geprüft ist)."""
         return []

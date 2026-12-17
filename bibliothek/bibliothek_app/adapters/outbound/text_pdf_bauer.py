@@ -3,11 +3,10 @@ Seiten (reportlab-Overlay + pypdf-Merge, dieselbe Technik wie beim pdfcreator-Di
 wie im Original sichtbar, die PDF wird aber durchsuchbar und der Text kopierbar – echte OCR-Software setzt
 die unsichtbaren Wörter zusätzlich exakt über ihre Bildposition, das bräuchte Wortkoordinaten von der KI
 (hat ein Sprachmodell nicht); hier reicht eine einfache Textebene oben auf der Seite für Volltextsuche."""
+from __future__ import annotations
+
 import io
 
-from pypdf import PdfReader, PdfWriter
-from reportlab.lib.utils import simpleSplit
-from reportlab.pdfgen import canvas
 
 from bibliothek_app.application.ports import TextPdfBauer
 
@@ -17,6 +16,7 @@ RAND = 20
 
 class ReportlabTextPdfBauer(TextPdfBauer):
     def baue(self, original_pdf: bytes, text_je_seite: list[str]) -> bytes:
+        from pypdf import PdfReader, PdfWriter
         reader = PdfReader(io.BytesIO(original_pdf))
         schreiber = PdfWriter()
         for i, seite in enumerate(reader.pages):
@@ -33,6 +33,9 @@ class ReportlabTextPdfBauer(TextPdfBauer):
         return ausgabe.getvalue()
 
     def _overlay(self, text: str, breite: float, hoehe: float):
+        from pypdf import PdfReader, PdfWriter
+        from reportlab.lib.utils import simpleSplit
+        from reportlab.pdfgen import canvas
         puffer = io.BytesIO()
         c = canvas.Canvas(puffer, pagesize=(breite, hoehe))
         zeilen = simpleSplit(text, FONT, FONT_SIZE, max(breite - 2 * RAND, 10))

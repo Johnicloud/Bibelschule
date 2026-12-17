@@ -7,11 +7,12 @@ Zwei Schritte, beide rein aus dem Text der PDF (pypdf, kein OCR):
    je Buch Name, Kurzname und gedruckte Seitenzahl – daraus mit Schritt 1 die PDF-Seite je Buch.
 Das ist ein Vorschlag, kein Versprechen: Bücher, die sich nicht finden lassen (z. B. weil eine Ausgabe anders
 aufgebaut ist oder kein Inhaltsverzeichnis hat), bleiben leer und werden von Hand eingetragen."""
+from __future__ import annotations
+
 import bisect
 import io
 import re
 
-from pypdf import PdfReader
 
 from bibel_app.application.ports import PdfText
 from bibel_app.domain.bible import BOOKS
@@ -37,6 +38,7 @@ def _nahestes(bekannt: list[tuple[int, int]], gesucht: int) -> int | None:
 
 class PypdfText(PdfText):
     def buchseiten_erkennen(self, pdf: bytes) -> dict[int, int]:
+        from pypdf import PdfReader
         seiten = [(p.extract_text() or "") for p in PdfReader(io.BytesIO(pdf)).pages]
 
         seite_bei_druckzahl: dict[int, int] = {}

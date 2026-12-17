@@ -25,6 +25,14 @@ class EintraegeRepository(ABC):
     def alle(self) -> list[KommentarEintrag]:
         """Wirklich ALLE Einträge, gleich welcher Quelle/Buch/Kapitel – Grundlage für das Inhaltsverzeichnis."""
 
+    def buecher_und_kapitel(self) -> dict[int, set[int]]:
+        """{buch_index: {kapitel, …}} aller Einträge – fürs Inhaltsverzeichnis. Eine Datenbank überschreibt das,
+        damit dafür nicht der ganze Text aller Einträge geladen werden muss."""
+        ergebnis: dict[int, set[int]] = {}
+        for e in self.alle():
+            ergebnis.setdefault(e.buch_index, set()).add(e.kapitel)
+        return ergebnis
+
     @abstractmethod
     def zu_stelle(self, buch_index: int, kapitel: int, vers: int) -> list[KommentarEintrag]:
         """Alle Einträge (gleich welcher Quelle), deren Bereich diesen Vers einschließt."""

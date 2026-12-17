@@ -4,13 +4,14 @@ Legt eine unsichtbare Textebene über die Seitenbilder – das Aussehen bleibt g
 Große Skripte werden in Stücken zu je STUECK_SEITEN Seiten erkannt und danach wieder zusammengefügt: ein ganzes Skript auf
 einmal (135 Seiten, 300 dpi) brauchte mehr Arbeitsspeicher, als Docker hergab, und der Container wurde beendet. So bleibt der
 Verbrauch gleich, egal wie dick das Skript ist, und ein Fehler trifft nur ein Stück."""
+from __future__ import annotations
+
 import gc
 import io
 import subprocess
 import tempfile
 from pathlib import Path
 
-from pypdf import PdfReader, PdfWriter
 
 from skripte_app.application.ports import Texterkennung
 from skripte_app.domain.errors import InvalidInput
@@ -23,6 +24,7 @@ PARALLEL = 3      # Seiten gleichzeitig innerhalb eines Stücks
 
 class OcrmypdfTexterkennung(Texterkennung):
     def erkennen(self, pdf: bytes) -> bytes:
+        from pypdf import PdfReader, PdfWriter
         with tempfile.TemporaryDirectory() as ordner:
             ordner = Path(ordner)
             reader = PdfReader(io.BytesIO(pdf))
