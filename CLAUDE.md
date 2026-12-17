@@ -1105,10 +1105,9 @@ Dozent, Semester; Foto kann Lesefehler enthalten – Kontrollliste nötig) · Fr
 - Aufgaben (Umfang eines Fachs) liegen bewusst im Kern, nicht in einem eigenen Dienst: sie gehören zum Fach selbst
   (wie der Name), nicht zu einem bestimmten Lernweg. Das Domänenmodell des Kerns wächst dadurch mit; das ist hier
   gewollt, abweichend von der sonstigen Regel „Erweitern = Dienst, nie Kern“.
-- `/api/registry` (Selbstanmeldung der Dienste) bleibt bewusst ohne Login erreichbar, da Dienste den Kern intern
-  über `http://kern:8000` ansprechen (nicht über die Oberfläche) und keine eigenen Zugangsdaten haben. War schon vor
-  dem Login offen erreichbar; das Risiko ändert sich durch den Login nicht, nur die eigentlichen Daten sind jetzt
-  geschützt. Wer die App ins offene Internet stellt, sollte das wissen.
+- `/api/registry` (Selbstanmeldung der Dienste) braucht seit 2026-12-17 eine Anmeldung: alle Dienste stehen im
+  gemeinsamen Prozess fest in `SERVICES`, Selbstanmeldung wird nicht mehr gebraucht. Offen hätte jeder ohne Anmeldung
+  einen Dienstnamen auf einen fremden Server umleiten können (Review von PR #8).
 - Neue Dienste (aus `dienst-vorlage`) binden ihre eigene Oberfläche nicht mehr mit eigenem CSS/JS, sondern über
   `/ui-kit.css` und `/ui-kit.js` vom Kern-Frontend. Absoluter Pfad genügt, weil Oberfläche und alle Dienste hinter
   einem Nginx-Origin liegen (auch im Reiter-iframe). Folgt die Seite nicht dem Hell/Dunkel-Umschalter der App
