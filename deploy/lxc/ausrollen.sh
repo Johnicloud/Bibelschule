@@ -17,10 +17,11 @@ git archive HEAD | tar -x -C "$BAU"
 rm -rf "$BAU/kern/frontend/node_modules"
 echo "$STAND" > "$BAU/STAND"
 
-tar -C "$BAU" -czf - . | ssh "$ZIEL" '
+COPYFILE_DISABLE=1 tar --no-xattrs -C "$BAU" -czf - . | ssh "$ZIEL" '
   set -e
   rm -rf /opt/bibelschule/code.neu && mkdir -p /opt/bibelschule/code.neu
-  tar -xzf - -C /opt/bibelschule/code.neu
+  tar -xzf - -C /opt/bibelschule/code.neu --no-same-owner
+  chown -R root:root /opt/bibelschule/code.neu && chmod -R u=rwX,go=rX /opt/bibelschule/code.neu
   /opt/bibelschule/venv/bin/pip install --quiet --disable-pip-version-check -r /opt/bibelschule/code.neu/server/requirements.txt
   /opt/bibelschule/venv/bin/python -m compileall -q /opt/bibelschule/code.neu >/dev/null
   rm -rf /opt/bibelschule/code.vorher
