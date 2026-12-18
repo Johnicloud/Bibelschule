@@ -1,8 +1,8 @@
 import pytest
-from app.application.ports import DateiSpeicher, PdfRenderer, TextKI, VorlageRepository
-from app.application.services import PdfService
-from app.domain.errors import InvalidInput, NotFound
-from app.domain.standard_vorlage import STANDARD_VORLAGE_ID, standard_vorlage
+from pdfcreator_app.application.ports import DateiSpeicher, PdfRenderer, TextKI, VorlageRepository
+from pdfcreator_app.application.services import PdfService
+from pdfcreator_app.domain.errors import InvalidInput, NotFound
+from pdfcreator_app.domain.standard_vorlage import STANDARD_VORLAGE_ID, standard_vorlage
 
 
 class InMemoryVorlagen(VorlageRepository):
@@ -23,8 +23,9 @@ class InMemoryDateien(DateiSpeicher):
 class FakeRenderer(PdfRenderer):
     """Statt echtem PDF: merkt sich nur, womit es aufgerufen wurde."""
     def __init__(self): self.letzter_aufruf = None
-    def fuelle(self, vorlage_pdf, werte, felder):
+    def fuelle(self, vorlage_pdf, werte, felder, titel=None):
         self.letzter_aufruf = (vorlage_pdf, werte, felder)
+        self.letzter_titel = titel
         return b"%PDF-ausgefuellt"
     def text_auslesen(self, pdf):
         return "Fach: ___  Name: ___"
@@ -102,3 +103,52 @@ def test_delete_entfernt_vorlage_und_datei(svc, dateien):
     assert dateien.lies(vorlage.id) is None
     with pytest.raises(NotFound):
         svc.delete(vorlage.id)
+
+
+def test_summenzeile_bei_mehreren_kapitel_zeilen(svc, renderer):
+    svc.fuellen(STANDARD_VORLAGE_ID, {}, buecher=[
+        {"titel": "Apostelgeschichte 1–12", "seiten": "12 Kapitel", "kapitel": 12},
+        {"titel": "Römerbrief 1–16", "seiten": "16 Kapitel", "kapitel": 16},
+        {"titel": "Edition C", "seiten": "219", "kapitel": None}])
+    _, werte, _ = renderer.letzter_aufruf
+    assert werte["buch_3_titel"] == "Summe Kapitel" and werte["buch_3_seiten"] == "28 Kapitel"
+
+
+def test_keine_summenzeile_bei_einer_kapitel_zeile_oder_nur_seiten(svc, renderer):
+    svc.fuellen(STANDARD_VORLAGE_ID, {}, buecher=[
+        {"titel": "Apostelgeschichte 1–12", "seiten": "12 Kapitel", "kapitel": 12},
+        {"titel": "Edition C", "seiten": "219"}])
+    _, werte, _ = renderer.letzter_aufruf
+    assert "buch_2_titel" not in werte
+
+
+def test_keine_summenzeile_wenn_das_formular_voll_ist(svc, renderer):
+    svc.fuellen(STANDARD_VORLAGE_ID, {}, buecher=[
+        {"titel": f"Buch {i}", "seiten": f"{i} Kapitel", "kapitel": i} for i in range(1, 7)])
+    _, werte, _ = renderer.letzter_aufruf
+    assert werte["buch_5_titel"] == "Buch 6" and "buch_6_titel" not in werte
+
+
+def test_titel_geht_an_den_renderer(svc, renderer):
+    svc.fuellen(STANDARD_VORLAGE_ID, {}, titel="  Apostelgeschichte – Lesenachweis (alles) ")
+    assert renderer.letzter_titel == "Apostelgeschichte – Lesenachweis (alles)"
+
+
+def test_dateiname_behaelt_umlaute_und_entfernt_problemzeichen():
+    from pdfcreator_app.application.services import dateiname
+    assert dateiname("Römerbrief – Lesenachweis Übung 1/2: „Kap.“ *neu*?") == \
+        "Römerbrief – Lesenachweis Übung 1 2 „Kap.“ neu.pdf"
+    assert dateiname("Apostelgeschichte – Lesenachweis (alles)") == "Apostelgeschichte – Lesenachweis (alles).pdf"
+    assert dateiname("") == "ausgefuellt.pdf" and dateiname(None) == "ausgefuellt.pdf"
+
+
+def test_api_setzt_dateinamen_mit_umlauten(svc):
+    from urllib.parse import unquote
+
+    from pdfcreator_app.adapters.inbound.api import create_app
+    from fastapi.testclient import TestClient
+    antwort = TestClient(create_app(svc)).post(f"/api/vorlagen/{STANDARD_VORLAGE_ID}/fuellen",
+                                               json={"werte": {}, "titel": "Römerbrief – Lesenachweis Übung"})
+    kopf = antwort.headers["content-disposition"]
+    assert unquote(kopf.split("filename*=UTF-8''")[1]) == "Römerbrief – Lesenachweis Übung.pdf"
+    assert 'filename="R_merbrief _ Lesenachweis _bung.pdf"' in kopf

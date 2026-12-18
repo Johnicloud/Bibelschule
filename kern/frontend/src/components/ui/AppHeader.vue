@@ -1,8 +1,9 @@
 <script setup>
 import AccountMenu from './AccountMenu.vue'
 import AppIcon from './AppIcon.vue'
+import AppNav from './AppNav.vue'
 
-defineProps({ username: String, zurueck: Boolean })
+defineProps({ username: String, zurueck: Boolean, active: String })
 defineEmits(['nav', 'logout', 'profile', 'back'])
 </script>
 
@@ -19,6 +20,10 @@ defineEmits(['nav', 'logout', 'profile', 'back'])
       <span class="grid h-8 w-8 place-items-center rounded-lg bg-white/15 text-white" aria-hidden="true">B</span>
       <span class="hidden sm:inline">Bibelschule</span>
     </button>
+
+    <div class="flex min-w-0 flex-1 justify-center">
+      <AppNav :active="active" @nav="$emit('nav', $event)" />
+    </div>
 
     <AccountMenu :username="username" class="ml-auto shrink-0" @profile="$emit('profile')" @logout="$emit('logout')" />
   </header>

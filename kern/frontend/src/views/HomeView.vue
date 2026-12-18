@@ -58,7 +58,13 @@ onMounted(load)
       <SubjectCreateForm @created="angelegt" @cancel="anlegen = false" />
     </section>
 
-    <ul v-if="rows.length" class="grid gap-4 sm:grid-cols-2">
+    <ul v-if="!overview && !error" class="grid gap-4 sm:grid-cols-2" aria-busy="true" aria-label="Fächer werden geladen …">
+      <li v-for="n in 4" :key="n" class="panel p-5">
+        <div class="h-6 w-2/3 animate-pulse rounded-lg bg-highlight"></div>
+        <div class="mt-3 h-2 animate-pulse rounded-full bg-highlight"></div>
+      </li>
+    </ul>
+    <ul v-else-if="rows.length" class="grid gap-4 sm:grid-cols-2">
       <li v-for="s in rows" :key="s.id" class="panel p-5">
         <div class="flex flex-wrap items-center justify-between gap-2">
           <button class="text-left text-xl font-semibold hover:text-primary"

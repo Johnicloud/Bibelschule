@@ -46,9 +46,9 @@ Alle Konten sehen dieselben Fächer (gemeinsames Lernen) – das Konto regelt nu
     ./neuer-dienst.sh vokabeln "Vokabeln"
     docker compose up --build -d
 
-Das Skript kopiert `dienst-vorlage/` nach `./vokabeln` und trägt den Dienst in `docker-compose.override.yml` ein
-(wird von `docker compose` automatisch dazugelesen). Beim Start meldet sich der Dienst selbst beim Kern an, bekommt
-alle Fächer und erscheint ohne Änderung an Kern oder Oberfläche:
+Das Skript kopiert `dienst-vorlage/` nach `./vokabeln` (Paket `vokabeln_app`) und trägt den Dienst in
+`server/server_app/dienste.py` ein: alle Dienste laufen in einem Prozess (`server/`). Der Kern kennt ihn damit,
+„Dienste abgleichen“ gibt ihm alle Fächer, und er erscheint ohne Änderung an Kern oder Oberfläche:
 
 - als **Reiter in jedem Fach**, wenn sein Manifest eine eigene Seite meldet (`"panel": "ui"`, die Seite `/api/ui` liefert er selbst),
 - als **Kachel auf der Startseite** mit den Kennzahlen aus seinem Manifest (`"status"`),
@@ -111,14 +111,14 @@ Optional meldet jeder Dienst Ereignisse (`card.reviewed`, `reading.logged`, `reg
 
 ## Entwicklung ohne Docker
 
-Jeder Dienst (auch `dienst-vorlage`): `cd <dienst> && python -m venv .venv && source .venv/bin/activate && pip install -r requirements.txt`,
-Tests mit `pytest`, Start mit `uvicorn app.main:app --reload --port <port>`. Der Kern braucht
-`SERVICES=karteikarten=http://localhost:8001,lesenachweis=http://localhost:8002,register=http://localhost:8003,adressbuch=http://localhost:8004,skripte=http://localhost:8005,bibelverse=http://localhost:8006`
-und läuft auf Port 8000. Oberfläche: `cd kern/frontend && npm install && npm run dev` (Port 5173).
+Eine venv für alles: `python -m venv .venv && source .venv/bin/activate && pip install -r server/requirements-dev.txt`.
+Tests je Dienst mit `cd <dienst> && pytest` (der Starter: `cd server && pytest`). Start der ganzen App:
+`cd server && DATEN=../data python -m server_app.main` (Port 8170, Oberfläche aus `kern/frontend/dist`, vorher
+`npm run build`). Oberfläche mit Hot-Reload: `cd kern/frontend && npm install && npm run dev` (Port 5173).
 
 ## Hexagonale Struktur (jeder Dienst gleich)
 
-    app/
+    <name>_app/
       domain/        reine Regeln, kein Framework, kein Speicher
       application/   Anwendungsfälle + Ports (Repository, EventPublisher, im Kern ServiceGateway)
       adapters/

@@ -4,7 +4,8 @@ import TaskCard from './TaskCard.vue'
 import ReadingSummary from './ReadingSummary.vue'
 import EmptyState from '../ui/EmptyState.vue'
 import AppIcon from '../ui/AppIcon.vue'
-import { gemeinde as profilGemeinde, nachname as profilNachname, vorname as profilVorname } from '../../state/auth'
+import { fensterOeffnen } from '../../application/pdf'
+import LesenachweisExportForm from './LesenachweisExportForm.vue'
 
 const props = defineProps({ subjectId: String })
 const emit = defineEmits(['changed'])
@@ -24,9 +25,6 @@ const buecher = ref([{ title: '', total: '' }])
 
 const subjectName = ref('')
 const exportieren = ref(false)
-// Vorbelegt aus dem eigenen Profil (Konto-Seite), bleibt aber änderbar – kein Pflichtfeld.
-const exportName = ref([profilVorname.value, profilNachname.value].filter(Boolean).join(' '))
-const exportGemeinde = ref(profilGemeinde.value)
 const exportError = ref('')
 const exportLaeuft = ref(false)
 
@@ -39,17 +37,19 @@ async function load() {
   catch (e) { loadError.value = e.message }
 }
 async function refresh() { await load(); emit('changed') }
-async function exportierenAlsPdf() {
+async function exportierenAlsPdf(person) {
   exportError.value = ''
   exportLaeuft.value = true
+  const fenster = fensterOeffnen()   // sofort im Klick öffnen, bevor die PDF geladen ist (siehe pdf.js)
   try {
     // Tatsächlich gelesene Seiten/Kapitel (b.done bzw. forecast.done), nicht der geplante Umfang (b.total/t.total).
-    const alleBuecher = tasks.value.flatMap((t) => t.buecher.length
+    // Bei Kapiteln liefert der Dienst die Zeilen mit Bereich und „N Kapitel“ (t.nachweis), sonst wie bisher.
+    const alleBuecher = tasks.value.flatMap((t) => t.nachweis ?? (t.buecher.length
       ? t.buecher.map((b) => ({ titel: b.title, seiten: b.done }))
-      : [{ titel: t.title, seiten: t.forecast.done }])
-    await pdfcreator.lesenachweisExportieren(subjectName.value, exportName.value, exportGemeinde.value, alleBuecher)
+      : [{ titel: t.title, seiten: t.forecast.done }]))
+    await pdfcreator.lesenachweisExportieren(subjectName.value, person, alleBuecher, fenster)
     exportieren.value = false
-  } catch (e) { exportError.value = e.message }
+  } catch (e) { exportError.value = e.message; fenster?.close() }
   finally { exportLaeuft.value = false }
 }
 function addBuchFeld() { buecher.value.push({ title: '', total: '' }) }
@@ -75,22 +75,17 @@ onMounted(load)
 <template>
   <ReadingSummary v-if="status && status.task_count" :status="status" class="mb-8" />
 
-  <div class="mb-3 flex items-center justify-between">
+  <div class="mb-3 flex flex-wrap items-center justify-between gap-2">
     <h2 class="text-lg font-semibold">Pensen in diesem Fach</h2>
-    <div class="flex gap-2">
+    <div class="flex flex-wrap gap-2">
       <button v-if="tasks.length" type="button" class="btn btn-outline !py-1.5" @click="exportieren = true">Als PDF exportieren</button>
       <button v-if="!anlegen && tasks.length" type="button" class="btn btn-outline !py-1.5" @click="anlegen = true">+ Neues Pensum</button>
     </div>
   </div>
 
-  <section v-if="exportieren" class="panel mb-4 grid gap-3 p-4 sm:grid-cols-2">
-    <input v-model="exportName" class="input" placeholder="Name (optional)" aria-label="Name" />
-    <input v-model="exportGemeinde" class="input" placeholder="Gemeinde (optional)" aria-label="Gemeinde" />
-    <div class="flex gap-2 sm:col-span-2">
-      <button class="btn btn-primary" :disabled="exportLaeuft" @click="exportierenAlsPdf">{{ exportLaeuft ? 'Erzeugt PDF …' : 'PDF erzeugen' }}</button>
-      <button type="button" class="btn btn-ghost" @click="exportieren = false">Abbrechen</button>
-      <span v-if="exportError" class="ml-1 text-sm text-rose-600 dark:text-rose-400">{{ exportError }}</span>
-    </div>
+  <section v-if="exportieren" class="panel mb-4 p-4">
+    <LesenachweisExportForm :laeuft="exportLaeuft" :fehler="exportError"
+      @erzeugen="exportierenAlsPdf" @abbrechen="exportieren = false" />
   </section>
 
   <form v-if="anlegen" class="panel mb-4 grid gap-3 p-4 sm:grid-cols-6" @submit.prevent="add">
@@ -148,10 +143,10 @@ onMounted(load)
   </form>
 
   <p v-if="loadError" class="text-sm text-rose-600 dark:text-rose-400">{{ loadError }}</p>
-  <ul v-else-if="tasks.length" class="grid gap-4 sm:grid-cols-2">
+  <ul v-else-if="tasks.length" class="grid items-start gap-4 sm:grid-cols-2">
     <TaskCard v-for="t in tasks" :key="t.id" :task="t" :subject-name="subjectName" @changed="refresh" />
     <li v-if="!anlegen">
-      <button class="panel flex h-full w-full flex-col items-center justify-center gap-2 p-5 text-sm font-medium opacity-70 hover:opacity-100"
+      <button class="panel flex min-h-32 w-full flex-col items-center justify-center gap-2 p-5 text-sm font-medium opacity-70 hover:opacity-100"
         @click="anlegen = true">
         <AppIcon name="plus" class="h-6 w-6" />
         Neues Pensum

@@ -1,4 +1,4 @@
-from app.domain.auth import hash_password, verify_password
+from kern_app.domain.auth import hash_password, verify_password
 
 
 def test_hash_is_salted_and_not_the_plain_password():

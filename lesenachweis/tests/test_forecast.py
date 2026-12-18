@@ -1,7 +1,7 @@
 from datetime import date
 
-from app.domain.forecast import forecast, worst_status
-from app.domain.models import ReadingEntry, ReadingTask
+from lesenachweis_app.domain.forecast import forecast, worst_status
+from lesenachweis_app.domain.models import ReadingEntry, ReadingTask
 
 TODAY = date(2026, 10, 12)
 
